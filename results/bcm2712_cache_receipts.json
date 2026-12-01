@@ -1,11 +1,12 @@
 {
-  "schema_version": "1.0.0",
-  "verifier": "Broadcom BCM2712 Cortex-A76 Hardware Cache Verifier (scripts/verify_bcm2712_arena.py)",
-  "timestamp_utc": "2026-10-25T18:36:20Z",
-  "hardware_target": "Broadcom BCM2712 (Raspberry Pi 5)",
+  "schema_version": "1.1.0",
+  "verifier": "Broadcom BCM2712 Cortex-A76 Cache Simulation Verifier (scripts/verify_bcm2712_arena.py)",
+  "methodology": "50M-reference cache simulation against Broadcom BCM2712 geometry (not measured on physical Raspberry Pi 5 hardware)",
+  "timestamp_utc": "2026-12-01T05:59:46Z",
+  "hardware_target": "Broadcom BCM2712 (Raspberry Pi 5 geometry simulation)",
   "cpu_core": "ARM Cortex-A76 (ARMv8.2-A)",
   "bcm2712_cache_geometry": {
-    "hardware_target": "Broadcom BCM2712 (Raspberry Pi 5)",
+    "hardware_target": "Broadcom BCM2712 (Raspberry Pi 5 geometry simulation)",
     "cpu_core": "ARM Cortex-A76 (ARMv8.2-A)",
     "clock_mhz": 2400,
     "line_size_bytes": 64,
@@ -37,24 +38,25 @@
   "arenas": {
     "lob_triad": {
       "arena_struct": "LOBStateArena",
-      "spoke": "lob_triad",
+      "spoke": "lob-triad",
       "description": "Zero-Weight Level-3 Limit Order Book & Microstructure Tomography Fixed SRAM Arena",
       "arena_size_bytes": 254720,
       "arena_size_kb": 248.75,
+      "arena_cache_lines": 3980,
       "arena_max_ceiling_bytes": 1572864,
       "arena_alignment_bytes": 64,
       "total_references": 50000000,
-      "simulation_wall_time_sec": 1.2313,
-      "throughput_refs_per_sec": 40605944.6,
+      "simulation_wall_time_sec": 1.6364,
+      "throughput_refs_per_sec": 30554646.9,
       "l1d": {
-        "hits": 36088886,
-        "misses": 13911114,
-        "hit_rate_pct": 72.18
+        "hits": 42650423,
+        "misses": 7349577,
+        "hit_rate_pct": 85.3
       },
       "l2": {
-        "hits": 13907134,
+        "hits": 7345597,
         "misses": 3980,
-        "hit_rate_pct": 99.97
+        "hit_rate_pct": 99.95
       },
       "l3": {
         "hits": 0,
@@ -66,9 +68,10 @@
       "target_achieved": true,
       "allocator_static_audit": {
         "audited": true,
-        "target_binary": "c:/Users/x/Documents/antigravity/lob-triad/target/release/lob_triad_rs.dll",
+        "target_binary": "target/release/lob_triad_rs.dll",
         "heap_allocators_imported": [],
-        "stepping_symbols_verified": [
+        "exported_symbols_count": 10,
+        "exported_c_abi_symbols_verified": [
           "lob_arena_size_bytes",
           "lob_arena_init",
           "lob_arena_reset",
@@ -80,7 +83,7 @@
           "lob_arena_step_morse_gate",
           "lob_arena_evaluate_triad"
         ],
-        "stealth_symbols_verified": [],
+        "missing_c_abi_symbols": [],
         "dynamic_allocations_detected": 0,
         "status": "ZERO_DYNAMIC_ALLOCATIONS_VERIFIED"
       }
@@ -93,6 +96,7 @@
     "max_lld_miss_rate_pct": 0.00796,
     "target_threshold_pct": 0.05,
     "all_cache_targets_passed": true,
+    "all_c_abi_symbols_exported": true,
     "all_allocator_audits_passed": true,
     "overall_verification_status": "PASS"
   }

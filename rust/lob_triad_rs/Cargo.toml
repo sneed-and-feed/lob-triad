@@ -1,10 +1,15 @@
 [package]
 name = "lob_triad_rs"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
+rust-version = "1.87"
 authors = ["Noah Cohen"]
-description = "Allocation-free #![no_std] Rust SIMD Level-3 Limit Order Book & Microstructure Tomography Kernel"
+description = "Allocation-free #![no_std] Rust Quad-SIMD Level-3 Limit Order Book & Microstructure Tomography Kernel"
+repository = "https://github.com/sneed-and-feed/lob-triad"
+readme = "../../README.md"
 license = "CC0-1.0"
+keywords = ["no-std", "simd", "ffi", "orderbook", "finance"]
+categories = ["no-std", "no-std::no-alloc", "mathematics", "science", "simulation"]
 
 [lib]
 crate-type = ["cdylib", "rlib", "staticlib"]
@@ -13,3 +18,4 @@ doctest = false
 [features]
 default = []
 std = []
+external-panic-handler = []

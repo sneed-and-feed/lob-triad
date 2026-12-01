@@ -75,17 +75,22 @@ html, body {
   background: var(--bg-bezel);
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 14px;
+  gap: 8px;
+  padding: 7px 14px;
   font-family: var(--font-mono);
   font-size: 11px;
+  flex-shrink: 0;
+  z-index: 10;
 }
 
 .brand {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   font-weight: 700;
   letter-spacing: 0.5px;
   color: var(--cyan);
@@ -103,7 +108,8 @@ html, body {
 
 .pill-group {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .pill {
@@ -261,6 +267,82 @@ canvas#renderCanvas {
   width: 100%;
   height: 100%;
   display: block;
+  touch-action: none;
+  cursor: grab;
+}
+canvas#renderCanvas:active { cursor: grabbing; }
+
+.viewport-hint {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  pointer-events: none;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  background: rgba(6, 9, 15, 0.82);
+  border: 1px solid var(--border-dim);
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(3, 5, 8, 0.84);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: 16px;
+}
+.modal-backdrop.open { display: flex; }
+.modal-dialog {
+  background: var(--bg-panel);
+  border: 1px solid var(--cyan);
+  border-radius: 6px;
+  width: min(820px, 100%);
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  background: var(--bg-bezel);
+  border-bottom: 1px solid var(--border-subtle);
+  font-family: var(--font-mono);
+  color: var(--cyan);
+}
+.modal-pre {
+  flex: 1;
+  overflow: auto;
+  padding: 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-main);
+  background: var(--bg-deep);
+  user-select: text;
+}
+
+@media (max-width: 1024px) {
+  html, body {
+    height: auto;
+    overflow: auto;
+  }
+  .workspace {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 340px auto 220px;
+    grid-template-areas:
+      "sidebar"
+      "center"
+      "diagnostics"
+      "bottom";
+  }
 }
 
 .viewport-overlay {
@@ -391,14 +473,14 @@ tr:hover td {
 <div class="annunciator-strip">
   <div class="brand">
     <span>LOB-TRIAD</span>
-    <span class="brand-badge">v0.1.0 // NO_STD SIMD</span>
+    <span class="brand-badge">v0.1.1 // NO_STD QUAD-SIMD</span>
     <a class="lit-badge" href="https://arxiv.org/abs/2603.28562" target="_blank" rel="noopener">arXiv:2603.28562</a>
     <a class="lit-badge" href="https://arxiv.org/abs/2603.22286" target="_blank" rel="noopener">arXiv:2603.22286</a>
     <a class="lit-badge" href="https://arxiv.org/abs/2506.03133" target="_blank" rel="noopener">arXiv:2506.03133</a>
   </div>
   <div class="pill-group">
-    <div class="pill"><div class="dot"></div> SRAM &lt; 1.5 MB LOCKED (275 KB)</div>
-    <div class="pill"><div class="dot"></div> THROUGHPUT: <span id="hdrThroughput">12,450</span> TICKS/S</div>
+    <div class="pill"><div class="dot"></div> SRAM: 254,720 B (248.75 KB &lt; 1.5 MB)</div>
+    <div class="pill"><div class="dot"></div> BCM2712 50M-REF SIM: 0.008% LLd</div>
     <div class="pill"><div class="dot"></div> TRIAD DRIFT: <span id="hdrTriadDrift">0.000e+00</span></div>
     <div class="pill" id="hdrMorsePill"><div class="dot"></div> MORSE GATE: NOMINAL</div>
   </div>
@@ -457,16 +539,22 @@ tr:hover td {
       </div>
 
       <div class="card">
-        <div class="card-title">SRAM Memory Map (&lt; 1.5 MB)</div>
-        <div style="font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); line-height: 1.6;">
-          <div>[0x0000] Bid Levels (256x): 2,560 B</div>
-          <div>[0x0A00] Ask Levels (256x): 2,560 B</div>
-          <div>[0x1400] Order Pool (4096x): 131,072 B</div>
-          <div>[0x21400] Hash Lookup: 8,192 B</div>
-          <div>[0x23400] History Ring: 8,192 B</div>
-          <div>[0x25400] Triad Tensor: 2,048 B</div>
-          <div>[0x25C00] SIMD Scratch: 65,536 B</div>
-          <div style="color: var(--emerald); font-weight: bold; margin-top: 4px;">TOTAL: 275,840 B / 1,572,864 B</div>
+        <div class="card-title">SRAM Memory Map (Exact offset_of!)</div>
+        <div style="font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); line-height: 1.55;">
+          <div>[0x00000] Bid/Ask Levels: 5,136 B</div>
+          <div>[0x01410] Order Pool (4096x40B): 163,840 B</div>
+          <div>[0x29410] Hash Lookup: 8,192 B</div>
+          <div>[0x2B418] History Ring (64x136B): 8,704 B</div>
+          <div>[0x2DA98] Triad Tensor: 2,048 B</div>
+          <div>[0x2E2F8] SIMD Scratch: 65,536 B</div>
+          <div style="color: var(--emerald); font-weight: bold; margin-top: 4px;">TOTAL: 254,720 B / 1,572,864 B</div>
+        </div>
+        <div class="btn-row" style="margin-top: 4px;">
+          <button id="btnInspectHeader" style="flex: 1;">Inspect lob_triad.h [H]</button>
+          <button id="btnDownloadHeader" style="flex: 1;">Export .h</button>
+        </div>
+        <div style="font-family: var(--font-mono); font-size: 9px; color: var(--text-dim); margin-top: 4px;">
+          Cache metric reflects 50M-ref simulation against Broadcom BCM2712 geometry (not physical Pi 5 hardware).
         </div>
       </div>
     </div>
@@ -481,6 +569,7 @@ tr:hover td {
       <div>MID / MICRO: <span id="hudMidMicro">$100.125 / $100.118</span></div>
       <div>CLASSIFICATION: <span id="hudMorseClass" style="color: var(--emerald)">NOMINAL</span></div>
     </div>
+    <div class="viewport-hint">Drag/Touch: Pan | Wheel/Pinch: Zoom | Space: Play/Pause | S: Step | R: Reset | H: C11 Header</div>
   </div>
 
   <!-- Diagnostics Sidebar -->
@@ -576,6 +665,19 @@ tr:hover td {
   </div>
 </div>
 
+<div class="modal-backdrop" id="headerModal">
+  <div class="modal-dialog">
+    <div class="modal-head">
+      <span>rust/lob_triad_rs/include/lob_triad.h (ANSI C99/C11/C++17)</span>
+      <div style="display:flex; gap:8px;">
+        <button id="btnModalDownload">Download</button>
+        <button id="btnModalClose">Close [Esc]</button>
+      </div>
+    </div>
+    <pre class="modal-pre" id="headerPreview"></pre>
+  </div>
+</div>
+
 <script>
 /* =========================================================================
    LOB-TRIAD PORTABLE RECONSTRUCTION ENGINE & WEBGL2 RENDERER
@@ -618,9 +720,48 @@ tr:hover td {
     state.asks.push({ price: 10025 + i * 5, volume: Math.floor(20 + Math.random() * 80) });
   }
 
+  let viewPanX = 0.0, viewPanY = 0.0, viewZoom = 1.0;
+  const activePointers = new Map();
+  let lastPinchDist = 0.0;
+
+  canvas.addEventListener('pointerdown', (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    lastPinchDist = 0.0;
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!activePointers.has(e.pointerId)) return;
+    const prev = activePointers.get(e.pointerId);
+    const dx = e.clientX - prev.x;
+    const dy = e.clientY - prev.y;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePointers.size === 1) {
+      viewPanX = Math.max(-0.8, Math.min(0.8, viewPanX + dx * 0.0025));
+      viewPanY = Math.max(-0.8, Math.min(0.8, viewPanY - dy * 0.0025));
+    } else if (activePointers.size === 2) {
+      const pts = Array.from(activePointers.values());
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (lastPinchDist > 0.0) {
+        viewZoom = Math.max(0.5, Math.min(2.5, viewZoom * (dist / lastPinchDist)));
+      }
+      lastPinchDist = dist;
+    }
+  });
+  function releasePointer(e) {
+    activePointers.delete(e.pointerId);
+    lastPinchDist = 0.0;
+  }
+  canvas.addEventListener('pointerup', releasePointer);
+  canvas.addEventListener('pointercancel', releasePointer);
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    viewZoom = Math.max(0.5, Math.min(2.5, viewZoom * (e.deltaY < 0 ? 1.08 : 0.92)));
+  }, { passive: false });
+
   function resizeCanvas() {
-    canvas.width = canvas.clientWidth * window.devicePixelRatio;
-    canvas.height = canvas.clientHeight * window.devicePixelRatio;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.floor(canvas.clientWidth * dpr));
+    canvas.height = Math.max(1, Math.floor(canvas.clientHeight * dpr));
     if (gl) gl.viewport(0, 0, canvas.width, canvas.height);
   }
   window.addEventListener('resize', resizeCanvas);
@@ -630,10 +771,12 @@ tr:hover td {
   const vsSource = `#version 300 es
     in vec2 aPos;
     in vec3 aColor;
+    uniform vec3 uView;
     out vec3 vColor;
     void main() {
       vColor = aColor;
-      gl_Position = vec4(aPos, 0.0, 1.0);
+      vec2 p = aPos * uView.z + uView.xy;
+      gl_Position = vec4(p, 0.0, 1.0);
     }
   `;
 
@@ -981,20 +1124,23 @@ tr:hover td {
     document.getElementById('statVenue1').textContent = state.venue1.toFixed(4);
   }
 
+  const persistentVbo = gl ? gl.createBuffer() : null;
+  const uViewLoc = gl ? gl.getUniformLocation(prog, 'uView') : null;
+  const aPosLoc = gl ? gl.getAttribLocation(prog, 'aPos') : -1;
+  const aColorLoc = gl ? gl.getAttribLocation(prog, 'aColor') : -1;
+
   // Render loop
   function render() {
-    if (gl) {
+    if (gl && persistentVbo) {
+      resizeCanvas();
       gl.clearColor(0.02, 0.03, 0.05, 1.0);
       gl.clear(gl.COLOR_BUFFER_BIT);
 
-      // Render 2D Book Depth Bars
-      // Bids (Green, Left side: x from -0.9 to 0), Asks (Red, Right side: x from 0 to 0.9)
       const verts = [];
       for (let i = 0; i < 15; i++) {
         const yTop = 0.8 - i * 0.1;
         const yBot = yTop - 0.08;
         const bidW = 0.05 + 0.35 * Math.sin(state.tickCount * 0.05 + i);
-        // Bid bar: [-bidW, 0]
         verts.push(-bidW, yTop, 0.0, 1.0, 0.6);
         verts.push(0.0, yTop, 0.0, 1.0, 0.6);
         verts.push(-bidW, yBot, 0.0, 1.0, 0.6);
@@ -1003,7 +1149,6 @@ tr:hover td {
         verts.push(0.0, yBot, 0.0, 1.0, 0.6);
 
         const askW = 0.05 + 0.35 * Math.cos(state.tickCount * 0.05 + i);
-        // Ask bar: [0, askW]
         verts.push(0.0, yTop, 1.0, 0.2, 0.3);
         verts.push(askW, yTop, 1.0, 0.2, 0.3);
         verts.push(0.0, yBot, 1.0, 0.2, 0.3);
@@ -1012,20 +1157,17 @@ tr:hover td {
         verts.push(askW, yBot, 1.0, 0.2, 0.3);
       }
 
-      const vbo = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, persistentVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW);
 
       gl.useProgram(prog);
-      const aPos = gl.getAttribLocation(prog, 'aPos');
-      const aColor = gl.getAttribLocation(prog, 'aColor');
-      gl.enableVertexAttribArray(aPos);
-      gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 20, 0);
-      gl.enableVertexAttribArray(aColor);
-      gl.vertexAttribPointer(aColor, 3, gl.FLOAT, false, 20, 8);
+      gl.uniform3f(uViewLoc, viewPanX, viewPanY, viewZoom);
+      gl.enableVertexAttribArray(aPosLoc);
+      gl.vertexAttribPointer(aPosLoc, 2, gl.FLOAT, false, 20, 0);
+      gl.enableVertexAttribArray(aColorLoc);
+      gl.vertexAttribPointer(aColorLoc, 3, gl.FLOAT, false, 20, 8);
 
       gl.drawArrays(gl.TRIANGLES, 0, verts.length / 5);
-      gl.deleteBuffer(vbo);
     }
 
     if (state.running) {
@@ -1072,6 +1214,86 @@ tr:hover td {
       this.classList.add('active');
       state.speed = parseInt(this.dataset.speed, 10);
     });
+  });
+
+  function buildLobTriadCHeader() {
+    return [
+      '/**',
+      ' * @file lob_triad.h',
+      ' * @brief ANSI C99/C11/C++17 Header for sneed-and-feed/lob-triad.',
+      ' * License: CC0-1.0 (Public Domain)',
+      ' */',
+      '#ifndef LOB_TRIAD_H',
+      '#define LOB_TRIAD_H',
+      '#include <stddef.h>',
+      '#include <stdint.h>',
+      '#ifdef __cplusplus',
+      'extern "C" {',
+      '#endif',
+      '#define LOB_MAX_LEVELS_PER_SIDE 256',
+      '#define LOB_MAX_ORDERS 4096',
+      '#define LOB_HISTORY_CAPACITY 64',
+      '#define LOB_MAX_CHANNELS 8',
+      '#define LOB_SCRATCH_SIZE 65536',
+      '#define LOB_ARENA_SIZE_BYTES 254720',
+      'typedef struct LOBStateArena LOBStateArena;',
+      'size_t lob_arena_size_bytes(void);',
+      'int32_t lob_arena_init(LOBStateArena *arena_ptr);',
+      'int32_t lob_arena_reset(LOBStateArena *arena_ptr);',
+      'int32_t lob_arena_process_tick(LOBStateArena *arena_ptr, uint8_t action, uint64_t order_id, uint8_t side, uint32_t price, uint32_t volume, uint64_t timestamp_ns);',
+      'int32_t lob_arena_get_top_of_book(const LOBStateArena *arena_ptr, uint32_t *best_bid_p, uint32_t *best_bid_v, uint32_t *best_ask_p, uint32_t *best_ask_v);',
+      'float lob_arena_get_micro_price(const LOBStateArena *arena_ptr);',
+      'float lob_arena_get_mid_price(const LOBStateArena *arena_ptr);',
+      'int32_t lob_arena_get_ofi(const LOBStateArena *arena_ptr, double *raw_ofi, double *purified_ofi);',
+      'int32_t lob_arena_step_morse_gate(LOBStateArena *arena_ptr, float mid_price, uint64_t delta_t_ns);',
+      'int32_t lob_arena_evaluate_triad(LOBStateArena *arena_ptr, float eta, float *drift_out);',
+      '#ifdef __cplusplus',
+      '}',
+      '#endif',
+      '#endif /* LOB_TRIAD_H */'
+    ].join('\\n');
+  }
+
+  function openHeaderModal() {
+    document.getElementById('headerPreview').textContent = buildLobTriadCHeader();
+    document.getElementById('headerModal').classList.add('open');
+  }
+  function closeHeaderModal() {
+    document.getElementById('headerModal').classList.remove('open');
+  }
+  function downloadHeader() {
+    const blob = new Blob([buildLobTriadCHeader()], { type: 'text/x-c' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'lob_triad.h';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  document.getElementById('btnInspectHeader').addEventListener('click', openHeaderModal);
+  document.getElementById('btnDownloadHeader').addEventListener('click', downloadHeader);
+  document.getElementById('btnModalDownload').addEventListener('click', downloadHeader);
+  document.getElementById('btnModalClose').addEventListener('click', closeHeaderModal);
+  document.getElementById('headerModal').addEventListener('click', (e) => {
+    if (e.target.id === 'headerModal') closeHeaderModal();
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
+    if (e.key === 'Escape') {
+      closeHeaderModal();
+    } else if (e.code === 'Space') {
+      e.preventDefault();
+      document.getElementById('btnPlay').click();
+    } else if (e.key === 's' || e.key === 'S') {
+      document.getElementById('btnStep').click();
+    } else if (e.key === 'r' || e.key === 'R') {
+      viewPanX = 0.0; viewPanY = 0.0; viewZoom = 1.0;
+      document.getElementById('btnReset').click();
+    } else if (e.key === 'h' || e.key === 'H') {
+      openHeaderModal();
+    }
   });
 
 })();

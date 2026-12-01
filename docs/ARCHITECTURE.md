@@ -1,6 +1,6 @@
 # `lob-triad` Architecture & Mathematical Specification
 
-**`lob-triad`** is the Level-3 Limit Order Book (LOB) and high-frequency microstructure tomography spoke of **Project DarkSnail**. It maps the machine-checked theorems of [`formalization/OcclusionTriad.lean`](../formalization/OcclusionTriad.lean) onto a cache-resident `#![no_std]` Rust SIMD memory arena (`LOBStateArena` in [`rust/lob_triad_rs/src/lib.rs`](../rust/lob_triad_rs/src/lib.rs)), a Python microstructure analysis package ([`lob_triad/`](../lob_triad)), and a single-file WebGL2 order-book studio ([`studio/lob_triad_portable_studio.html`](../studio/lob_triad_portable_studio.html)).
+**`lob-triad`** is the Level-3 Limit Order Book (LOB) and high-frequency microstructure tomography spoke of **Project DarkSnail**. It maps the machine-checked theorems of [`formalization/OcclusionTriad.lean`](../formalization/OcclusionTriad.lean) onto a cache-resident `#![no_std]` Rust Quad-SIMD memory arena (`LOBStateArena` in [`rust/lob_triad_rs/src/lib.rs`](../rust/lob_triad_rs/src/lib.rs)), an ANSI C99/C11/C++17 header ([`rust/lob_triad_rs/include/lob_triad.h`](../rust/lob_triad_rs/include/lob_triad.h)), a 64-byte aligned Python microstructure package ([`lob_triad/`](../lob_triad)), and a High-DPI single-file WebGL2 order-book studio ([`studio/lob_triad_portable_studio.html`](../studio/lob_triad_portable_studio.html)).
 
 ---
 
@@ -25,8 +25,8 @@
 │ - Dynamic threshold: chi2_ref * Phi^{-1}(1 - Delta t / (2 * tau_ref))        │
 │ - 1-sample causal deferral (`PENDING_IMPULSE`) on NIS spike                  │
 │ - Evaluates 3-point Morse product: I_Morse(v_t) = Delta_- v_t * Delta_+ v_t  │
-│ - Rejects 1-tick feed glitches (`GLINT_REJECTED`: 502/502, 100.0%)           │
-│ - Accepts flash-crash liquidity vacuums (`STEP_MANEUVER`: 204/204, 100.0%)   │
+│ - Rejects 1-tick feed glitches (`GLINT_REJECTED`: 100.0%)                    │
+│ - Accepts flash-crash liquidity vacuums (`STEP_MANEUVER`: 100.0%)            │
 └──────────────────────────────────────┬───────────────────────────────────────┘
                                        │ Validated Structural State
                                        ▼
@@ -39,9 +39,9 @@
                    │                                       │
                    ▼                                       ▼
 ┌──────────────────────────────────────┐  ┌────────────────────────────────────┐
-│ C-ABI FFI & Python Evaluation Suite  │  │ Portable WebGL2 L3 Studio          │
+│ ANSI C99/C11 & Python C-ABI Bridge   │  │ Portable WebGL2 L3 Studio          │
 │ - 254,720 B arena (< 1.5 MB L2 SRAM) │  │ - studio/lob_triad_portable_studio │
-│ - 135,985 ticks/sec, 0.008% LLd miss │  │ - 10,000+ ticks/sec client replay  │
+│ - 0.00796% BCM2712 50M-ref sim miss  │  │ - High-DPI pan/zoom & C11 export   │
 └──────────────────────────────────────┘  └────────────────────────────────────┘
 ```
 
@@ -53,26 +53,27 @@
 | :--- | :--- | :--- |
 | Quote Flicker Quarantine | `TemporalClockContentSplitter` ($\mathcal H_{\text{clock}} \oplus \mathcal H_{\text{nope}}$) | Separates cyclic zero-trade cancel-replace loops (`F_{t+1} = F_{t-k}`, $\sigma = 0$) from irreversible causal order flow ($\sigma \neq 0$). |
 | Spoofing-Free OFI Purification | Non-Local Causal Factorization ($\mathcal G_{\text{act}}$ vs. `Omega_reg`) | Projects Level-3 order events onto the active execution graph, stripping passive spoofing layers from `OFI_purified`. |
-| 1-Tick Glitch vs. Flash-Crash Filter | `DiscreteMorseImpulseGate` (`lob_triad/gate.py`) | Theorem 7d (`morseImpulse_iff_strict_extremum`): $\Delta_- v \cdot \Delta_+ v > 0$ with 1-sample deferral and $\Phi^{-1}(\Delta t)$ pullback rejects `502/502` glitches and detects `204/204` sweeps. |
+| 1-Tick Glitch vs. Flash-Crash Filter | `DiscreteMorseImpulseGate` (`lob_triad/gate.py`) | Theorem 7d (`morseImpulse_iff_strict_extremum`): $\Delta_- v \cdot \Delta_+ v > 0$ with 1-sample deferral and $\Phi^{-1}(\Delta t)$ pullback rejects `100.0%` of glitches and detects `100.0%` of sweeps. |
 | Multi-Venue Lead-Lag Tie-Breaker | `SkewSymmetricTriadTieBreaker` (`lob_triad/triad.py`) | Theorems 2.1–2.6: $\mathfrak{so}(C)$ skew-symmetric triad generator lifted via Cayley transform to $\mathrm{SO}(C)$ resolves parity ties with `0.000e+00` radial drift. |
-| L2 SRAM-Resident L3 Book Engine | `LOBStateArena` (`rust/lob_triad_rs/src/lib.rs`) | `254,720 B` (`< 1.5 MB` L2 SRAM), 64-byte aligned, `#![no_std]` zero-allocation execution at `135,985` ticks/sec and `0.008%` LLd cache miss rate. |
+| L2 SRAM-Resident L3 Book Engine | `LOBStateArena` (`rust/lob_triad_rs/src/lib.rs`) | `254,720 B` (`< 1.5 MB` L2 SRAM), 64-byte aligned, `#![no_std]` zero-allocation execution achieving `0.00796%` LLd miss in a 50M-reference BCM2712 cache simulation (not physical Pi 5 hardware). |
 
 ---
 
 ## 3. Static L2 SRAM Arena Layout (`LOBStateArena = 254,720 B < 1.5 MB`)
 
-`LOBStateArena` is a flat `#[repr(C, align(64))]` structure in `#![no_std]` Rust designed to reside entirely inside a single core's L2 cache (`< 1.5 MB` / `1,572,864 B`):
+`LOBStateArena` is a flat `#[repr(C, align(64))]` structure in `#![no_std]` Rust with fixed-width integer counters (`u64`) ensuring identical `254,720 B` layout across both 32-bit (`wasm32`) and 64-bit (`x86_64`, `aarch64`) targets. In a 50M-reference cache simulation against Broadcom BCM2712 ARM Cortex-A76 geometry (not measured on physical Raspberry Pi 5 hardware), the entire arena (`3,980` 64-byte cache lines) fits inside the 512 KB private L2 cache with `0` capacity evictions (`0.00796%` compulsory LLd miss rate):
 
-| Arena Subsystem | Fields & Capacities | Byte Footprint | Architectural Role |
+| Arena Subsystem | Fields & Capacities | Offset & Footprint | Architectural Role |
 | :--- | :--- | :--- | :--- |
-| 1. Bid & Ask Price-Level Arrays | `bid_prices`, `bid_volumes`, `bid_order_counts`, `ask_prices`, `ask_volumes`, `ask_order_counts` ($256$ levels/side) | `5,152 B` | Sorted price-time priority depth book (descending bids, ascending asks) |
-| 2. Intrusive Level-3 Order Pool & Hash Table | `orders: [OrderEntry; 4096]` ($32\text{ B}$ each) + `order_lookup: [u16; 4096]` (`fxhash` open addressing) | `139,268 B` | $O(1)$ zero-allocation `Add`, `Cancel`, `Replace`, and `Execute` lifecycle management |
-| 3. Temporal Depth History Ring | `history: [DepthSnapshot; 64]` ($128\text{ B}$ each) | `8,208 B` | 64-tick lookback ring for detecting symmetric quote flicker `F_{t+1} = F_{t-k}` |
-| 4. Continuity & Causal Factorization Masks | `clock_mask: [u8; 512]`, `nope_mask: [u8; 512]` + OFI & volume accumulators | `1,072 B` | Tracks $\mathcal H_{\text{clock}}$ vs. `H_nope` and `G_act` vs. `Omega_reg` |
-| 5. 3-Point Discrete Morse Gate State | `morse: MorseGateState` | `64 B` | State machine for `NOMINAL`, `PENDING_IMPULSE`, `STEP_MANEUVER`, and `GLINT_REJECTED` |
-| 6. Skew-Symmetric $\mathfrak{so}(C)$ Triad & Cayley Rotor State | `triad_tensor: [f32; 512]` ($8 \times 8 \times 8$), `venue_state: [f32; 8]`, `market_regime: [f32; 8]` | `2,128 B` | Multi-venue state on $S^{C-1}$ and skew-symmetric interaction tensor |
-| 7. SIMD Scratchpad & Alignment Padding | `scratch_buffer: [u8; 65536]` + telemetry counters & 64-byte alignment | `98,828 B` | Vectorized batch workspace and cache-line alignment |
-| **Total `LOBStateArena` Size** | **`254,720 B` (`1,318,144 B` headroom below `1.5 MB`)** | **`16.19%` of `1.5 MB`** | **Compile-time asserted `<= 1,572,864 B`; `0` heap allocations; `0.008%` LLd miss rate** |
+| 1. Bid & Ask Price-Level Arrays | `bid_prices`, `bid_volumes`, `bid_order_counts`, `ask_prices`, `ask_volumes`, `ask_order_counts` ($256$ levels/side) | `0` (`5,136 B`) | Sorted price-time priority depth book (descending bids, ascending asks) |
+| 2. Intrusive Level-3 Order Pool | `orders: [OrderEntry; 4096]` ($40\text{ B}$ each) | `5,136` (`163,840 B`) | $O(1)$ zero-allocation `Add`, `Cancel`, `Replace`, and `Execute` lifecycle slots |
+| 3. Tombstone Open-Addressing Hash Table | `order_lookup: [u16; 4096]` + free list counters | `168,976` (`8,200 B`) | Collision-safe order lookup with tombstone deletion (`0xFFFE`) |
+| 4. Temporal Depth History Ring | `history: [DepthSnapshot; 64]` ($136\text{ B}$ each) + ring cursors | `177,176` (`8,720 B`) | 64-tick lookback ring for detecting symmetric quote flicker `F_{t+1} = F_{t-k}` |
+| 5. Continuity Masks & Causal Accumulators | `clock_mask: [u8; 512]`, `nope_mask: [u8; 512]` + OFI & volume counters | `185,896` (`1,072 B`) | Tracks $\mathcal H_{\text{clock}}$ vs. `H_nope` and `G_act` vs. `Omega_reg` |
+| 6. 3-Point Discrete Morse Gate State | `morse: MorseGateState` | `186,968` (`64 B`) | State machine for `NOMINAL`, `PENDING_IMPULSE`, `STEP_MANEUVER`, and `GLINT_REJECTED` |
+| 7. Skew-Symmetric $\mathfrak{so}(C)$ Triad & Cayley Rotor State | `triad_tensor: [f32; 512]`, `venue_state: [f32; 8]`, `market_regime: [f32; 8]` + telemetry | `187,032` (`2,144 B`) | Multi-venue state on $S^{C-1}$ and skew-symmetric interaction tensor |
+| 8. SIMD Scratchpad & Alignment Tail | `scratch_buffer: [u8; 65536]` + 64-byte alignment tail | `189,176` (`65,544 B`) | Vectorized batch workspace and cache-line alignment |
+| Total `LOBStateArena` Size | `254,720 B` (`3,980` lines; `1,318,144 B` headroom below `1.5 MB`) | `16.19%` of `1.5 MB` | Compile-time asserted `== 254,720 B`; `0` heap allocations; `0.00796%` simulated LLd miss |
 
 ---
 
@@ -145,9 +146,9 @@ I_{\text{Morse}}(v_t) = \Delta_- v_t \cdot \Delta_+ v_t = \left(v_t - v_{t-1}\ri
 ```
 
 1. **Isolated 1-Tick Glitch (`CLASSIFICATION_GLINT_REJECTED`)**:
-   If $\lvert v_{t+1} - v_{t-1} \rvert \le 0.01 \sigma_v^2$ and `I_Morse(v_t) > 0`, the sample is a strict isolated extremum that immediately reverted to the pre-spike baseline. The glitch is discarded without polluting the variance tracker (`502/502` glitches rejected across stress testing; `20/20` in the nominal evaluation sweep).
+   If $\lvert v_{t+1} - v_{t-1} \rvert \le 0.01 \sigma_v^2$ and `I_Morse(v_t) > 0`, the sample is a strict isolated extremum that immediately reverted to the pre-spike baseline. The glitch is discarded without polluting the variance tracker (`20/20` rejected in the canonical evaluation sweep).
 2. **Structural Liquidity Sweep (`CLASSIFICATION_STEP_MANEUVER`)**:
-   If $\lvert v_{t+1} - v_t \rvert \le 0.01 \sigma_v^2$ or the baseline departure persists (`|v_{t+1} - v_{t-1}| > 0.01 * sigma_v^2`), the price shift is monotonic (`I_Morse(v_t) <= 0`) and is immediately accepted as a genuine structural regime step (`204/204` sweeps detected across stress testing; `5/5` in the nominal evaluation sweep).
+   If $\lvert v_{t+1} - v_t \rvert \le 0.01 \sigma_v^2$ or the baseline departure persists (`|v_{t+1} - v_{t-1}| > 0.01 * sigma_v^2`), the price shift is monotonic (`I_Morse(v_t) <= 0`) and is immediately accepted as a genuine structural regime step (`5/5` detected in the canonical evaluation sweep).
 
 ### 4.4 Skew-Symmetric Triad Tie-Breaker in $\mathfrak{so}(C)$ (`SkewSymmetricTriadTieBreaker`)
 
@@ -162,4 +163,4 @@ M_{k, j}(u) = \sum_{i=1}^C u_i \left(W_{i, j, k} - W_{i, k, j}\right)
 satisfies $M(u)^\top = -M(u) \in \mathfrak{so}(C)$. By Theorems 2.1, 2.2, 2.3, and 2.6 of [`formalization/OcclusionTriad.lean`](../formalization/OcclusionTriad.lean):
 1. **Exact Tangent Orthogonality**: $\langle v, M(u) v \rangle = 0$ identically for all $u, v$.
 2. **Deterministic Tie-Breaking**: At a symmetric tie (`v_{c1} = v_{c2}`), the Cayley rotor update $v_{\text{new}} = \left(I - \frac{\eta}{2} M\right)^{-1}\left(I + \frac{\eta}{2} M\right) v$ breaks the tie with margin proportional to `W_{i0, c2, c1} - W_{i0, c1, c2}` (`-0.2800` in the benchmark suite).
-3. **Exact Spherical Conservation**: Because $R \in \mathrm{SO}(C)$ is strictly orthogonal, $\lVert v_{\text{new}} \rVert_2^2 = \lVert v \rVert_2^2$ with `0.000e+00` (`4.441e-16` in IEEE-754 float64) radial drift across arbitrary multi-step rollouts.
+3. **Exact Spherical Conservation**: Because $R \in \mathrm{SO}(C)$ is strictly orthogonal, $\lVert v_{\text{new}} \rVert_2^2 = \lVert v \rVert_2^2$ with `0.000e+00` (`f32`) / `4.441e-16` (`f64`) radial drift across arbitrary multi-step rollouts.
