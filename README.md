@@ -2,13 +2,14 @@
 
 [![CI](https://github.com/sneed-and-feed/lob-triad/actions/workflows/ci.yml/badge.svg)](https://github.com/sneed-and-feed/lob-triad/actions/workflows/ci.yml)
 [![Rust Kernel](https://img.shields.io/badge/rust-%23!%5Bno__std%5D%20Quad--SIMD-brightgreen.svg)](rust/lob_triad_rs)
+[![Tier 1 Verified](https://img.shields.io/badge/Tier_1-Miri_0_UB_%7C_12_PBT_%7C_6%2F6_Mutants-00c853.svg?style=flat-square)](rust/lob_triad_rs/tests/pbt_invariants.rs)
 [![C11 Header](https://img.shields.io/badge/C99%2FC11%2FC%2B%2B17-lob__triad.h-blue.svg)](rust/lob_triad_rs/include/lob_triad.h)
 [![Python Tests](https://img.shields.io/badge/pytest-13%2F13%20pass-brightgreen.svg)](tests/test_lob_triad.py)
 [![SRAM Footprint](https://img.shields.io/badge/sram-254%20KB%20%2F%20%3C1.5%20MB-blue.svg)](results/lob_triad_evaluation_summary.json)
 [![Lean 4 Verified](https://img.shields.io/badge/lean%204-26%20theorems%20%7C%200%20sorry-success.svg)](formalization/OcclusionTriad.lean)
 [![License: CC0-1.0](https://img.shields.io/badge/License-CC0--1.0-lightgrey.svg)](LICENSE)
 
-**`lob-triad`** is the quantitative market microstructure and Level-3 Limit Order Book (LOB) tomography spoke of [**Project DarkSnail**](https://github.com/sneed-and-feed/projectdarksnail). It features an allocation-free `#![no_std]` Rust Quad-SIMD kernel (`LOBStateArena`), an ANSI C99/C11/C++17 header (`rust/lob_triad_rs/include/lob_triad.h`), a 64-byte aligned zero-copy C-ABI bridge, a Python evaluation harness, and a self-contained single-file WebGL2 order-book reconstruction studio (`studio/lob_triad_portable_studio.html`) operating inside a `254,720 B < 1.5 MB` L2 SRAM footprint.
+**`lob-triad`** is the quantitative market microstructure and Level-3 Limit Order Book (LOB) tomography spoke of [**Project DarkSnail**](https://github.com/sneed-and-feed/projectdarksnail). It features an allocation-free `#![no_std]` Rust Quad-SIMD kernel (`LOBStateArena`) with Tier 1 assurance (`#![forbid(unsafe_code)]` `src/safe_core.rs`, isolated `src/simd.rs`, thin defensive C-ABI shims in `src/lib.rs`, `11` unit + `12` Lean-theorem PBT tests, Miri `0` UB, `6/6` mutation kill rate, and a parallel `rust-miri-and-pbt` CI gate), an ANSI C99/C11/C++17 header (`rust/lob_triad_rs/include/lob_triad.h`), a 64-byte aligned zero-copy C-ABI bridge, a Python evaluation harness, and a self-contained single-file WebGL2 order-book reconstruction studio (`studio/lob_triad_portable_studio.html`) operating inside a `254,720 B < 1.5 MB` L2 SRAM footprint.
 
 - **Repository**: [https://github.com/sneed-and-feed/lob-triad](https://github.com/sneed-and-feed/lob-triad)
 - **Machine-Checked Foundation**: [`formalization/OcclusionTriad.lean`](formalization/OcclusionTriad.lean) (`1,006` lines, `26` theorems, `0 sorry`, standard axioms only)
@@ -22,7 +23,8 @@
 1. **Static L2 SRAM Arena (`254,720 B < 1.5 MB`, 64-Byte Cache-Line Aligned, `0` Dynamic Allocations)**:
    - `LOBStateArena` is fixed at `254,720 B` (`3,980` cache lines, `16.19%` of the `1,572,864 B` / `1.5 MB` L2 SRAM ceiling, statically asserted via `assert!(size_of::<LOBStateArena>() == 254_720);` and C11 `_Static_assert`, ABI-identical across 32-bit and 64-bit targets) and operates in `#![no_std]` Rust with zero heap allocations (`0` imported heap allocators in PE/ELF/Mach-O audit).
    - Sustains **`> 48,000` ticks/sec** via Python FFI (`48,911` ticks/sec in the canonical evaluation sweep, `> 4.8x` above the `10,000` ticks/sec target) and achieves a **`0.00796%` LLd miss rate** (`3,980` compulsory misses, `0` capacity evictions) in a 50M-reference cache simulation against Broadcom BCM2712 geometry (not measured on physical Raspberry Pi 5 hardware).
-2. **Quad-SIMD Portable Execution & ANSI C99/C11/C++17 ABI**:
+2. **Tier 1 Rust Architecture, Quad-SIMD Execution & ANSI C99/C11/C++17 ABI**:
+   - Separates `rust/lob_triad_rs` into a `#![forbid(unsafe_code)]` pure safe-Rust operator core (`src/safe_core.rs`), isolated Quad-SIMD leaves (`src/simd.rs`), and a thin defensive C-ABI shell (`src/lib.rs`), verified with `11` unit + `12` theorem-driven PBT invariants (`tests/pbt_invariants.rs`), Miri `0` UB, `6/6` (`100%`) mutation audit kill rate, and a parallel `rust-miri-and-pbt` CI job in `.github/workflows/ci.yml`.
    - Compiles cleanly across `x86_64` (AVX2+FMA / SSE2), `aarch64` (NEON on Linux & Apple Silicon), and `wasm32-unknown-unknown` (scalar & `simd128`) with `0` Clippy warnings under `-D warnings`.
    - Exposes `10` C-ABI symbols declared in [`rust/lob_triad_rs/include/lob_triad.h`](rust/lob_triad_rs/include/lob_triad.h) (`gcc -std=c99`, `gcc -std=c11`, `g++ -std=c++17` `-Wall -Wextra -Wpedantic -Werror` verified) with 64-byte alignment, null, side/action, and NaN/Inf guards.
 3. **`TemporalClockContentSplitter` — Quote Flicker Quarantine** — $(\mathcal H_{\text{clock}} \oplus \mathcal H_{\text{nope}})$:
@@ -135,7 +137,8 @@ Results recorded in [`results/lob_triad_evaluation_summary.json`](results/lob_tr
 | Morse Liquidity Sweep Detection (`step_maneuver`) | `100.0%` (`5/5` canonical pass) | `100.0%` sweep detection | PASS |
 | Skew-Symmetric $\mathfrak{so}(C)$ Cayley Rotor Drift | `0.000e+00` (`f32`) / `4.441e-16` (`f64`) | $\le 1.0\text{e}-8$ | PASS |
 | Lean 4 Formalization (`OcclusionTriad.lean`) | `26` theorems, `0 sorry`, standard axioms (`1,006` lines) | `0 sorry` | PASS |
-| Automated Test Suites (`cargo test` & `pytest`) | `11 / 11` Rust + `13 / 13` Python (`TRIAD_REQUIRE_NATIVE=1`) | `100%` pass | PASS |
+| Automated Test Suites (`cargo test` & `pytest`) | `11 / 11` lib + `12 / 12` PBT Rust + `13 / 13` Python (`TRIAD_REQUIRE_NATIVE=1`) | `100%` pass | PASS |
+| Tier 1 Rust Assurance (`Miri` & Mutation Audit) | `0` Miri UB, `6/6` (`100%`) mutants killed, `#![forbid(unsafe_code)]` safe core | `0` UB, `100%` kill | PASS |
 
 ---
 
@@ -157,11 +160,15 @@ lob-triad/
 │   └── OcclusionTriad.lean                 # Lean 4 machine-checked proofs (1,006 lines, 26 theorems)
 ├── rust/
 │   └── lob_triad_rs/
-│       ├── Cargo.toml                      # #![no_std] cdylib/rlib/staticlib crate definition
+│       ├── Cargo.toml                      # Zero-runtime-dependency #![no_std] cdylib/rlib/staticlib crate
 │       ├── include/
 │       │   └── lob_triad.h                 # ANSI C99/C11/C++17 header (10 symbols, 254,720 B assert)
-│       └── src/
-│           └── lib.rs                      # Core LOBStateArena (254,720 B), Quad-SIMD engine & C-ABI
+│       ├── src/
+│       │   ├── lib.rs                      # LOBStateArena (254,720 B) & thin defensive 10-symbol C-ABI shell
+│       │   ├── safe_core.rs                # #![forbid(unsafe_code)] pure safe-Rust LOB/Morse/Triad core
+│       │   └── simd.rs                     # Isolated Quad-SIMD leaf kernels (AVX2/SSE2/NEON/WASM128)
+│       └── tests/
+│           └── pbt_invariants.rs           # 12 Lean-theorem & C-ABI property tests (Miri 0-UB, 6/6 mutants)
 ├── lob_triad/
 │   ├── __init__.py                         # Module exports
 │   ├── __main__.py                         # CLI entrypoint
@@ -195,7 +202,10 @@ lob-triad/
 ```bash
 cargo clippy --manifest-path rust/lob_triad_rs/Cargo.toml --release --all-targets -- -D warnings
 cargo test --manifest-path rust/lob_triad_rs/Cargo.toml --release
-cargo build --manifest-path rust/lob_triad_rs/Cargo.toml --release
+cargo +nightly miri test --manifest-path rust/lob_triad_rs/Cargo.toml --lib
+cargo +nightly miri test --manifest-path rust/lob_triad_rs/Cargo.toml --test pbt_invariants
+cargo build --manifest-path rust/lob_triad_rs/Cargo.toml --no-default-features --release
+cargo check --manifest-path rust/lob_triad_rs/Cargo.toml --target wasm32-unknown-unknown --no-default-features
 gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -fsyntax-only -x c rust/lob_triad_rs/include/lob_triad.h
 ```
 
@@ -221,7 +231,7 @@ Open [`studio/lob_triad_portable_studio.html`](studio/lob_triad_portable_studio.
   author       = {Cohen, Noah},
   title        = {lob-triad: Zero-Weight Level-3 Limit Order Book and Microstructure Tomography Engine},
   year         = {2026},
-  version      = {0.1.1},
+  version      = {0.1.2},
   url          = {https://github.com/sneed-and-feed/lob-triad}
 }
 ```

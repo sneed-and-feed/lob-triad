@@ -153,7 +153,7 @@ def evaluate_lob_triad(*, write_output: bool = True) -> dict:
     summary = {
         "timestamp": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "spoke": "lob-triad",
-        "version": "0.1.1",
+        "version": "0.1.2",
         "description": "Zero-Weight Level-3 Limit Order Book (LOB) & Microstructure Tomography",
         "git_remote": "https://github.com/sneed-and-feed/lob-triad",
         "sram_footprint": {

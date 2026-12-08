@@ -9,7 +9,7 @@ Features:
 - Single-file WebGL2 L3 order-book reconstruction studio.
 """
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 from lob_triad.arena import ARENA_SIZE_BYTES, RustLOBEngine, is_rust_available
 from lob_triad.core import (

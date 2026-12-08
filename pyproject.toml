@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lob-triad"
-version = "0.1.1"
+version = "0.1.2"
 description = "Zero-Weight Level-3 Limit Order Book & Microstructure Tomography Spoke (#![no_std] Rust Quad-SIMD Arena + C11/Python FFI)"
 readme = "README.md"
 authors = [

@@ -473,7 +473,7 @@ tr:hover td {
 <div class="annunciator-strip">
   <div class="brand">
     <span>LOB-TRIAD</span>
-    <span class="brand-badge">v0.1.1 // NO_STD QUAD-SIMD</span>
+    <span class="brand-badge">v0.1.2 // NO_STD QUAD-SIMD</span>
     <a class="lit-badge" href="https://arxiv.org/abs/2603.28562" target="_blank" rel="noopener">arXiv:2603.28562</a>
     <a class="lit-badge" href="https://arxiv.org/abs/2603.22286" target="_blank" rel="noopener">arXiv:2603.22286</a>
     <a class="lit-badge" href="https://arxiv.org/abs/2506.03133" target="_blank" rel="noopener">arXiv:2506.03133</a>
