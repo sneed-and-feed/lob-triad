@@ -111,32 +111,110 @@ pub fn fast_ln(x: f32) -> f32 {
     ((exp as f64) * core::f64::consts::LN_2 + ln_m) as f32
 }
 
-/// Rational approximation for inverse standard normal CDF `Phi^{-1}(p)`.
-#[allow(clippy::excessive_precision)]
-pub fn inv_normal_cdf(p: f32) -> f32 {
-    let p = p.clamp(0.0001, 0.9999);
-    let q = p - 0.5;
-    if abs_f32(q) <= 0.42 {
-        let r = q * q;
-        let num = (((-2.544106049637e1 * r + 4.1391346154e1) * r - 2.544106049637e1) * r
-            + 5.3062524e0)
-            * q;
-        let den = (((1.0 * r - 1.156673419e1) * r + 4.1197992e1) * r - 5.3062524e1) * r
-            + 2.1225009e1;
-        num / den
-    } else {
-        let r = if q < 0.0 { p } else { 1.0 - p };
-        let s = (-2.0 * fast_ln(r)).max(0.0001);
-        let s_sqrt = fast_sqrt(s);
-        let z = s_sqrt
-            - (2.515517 + 0.802853 * s_sqrt + 0.010328 * s)
-                / (1.0 + 1.432788 * s_sqrt + 0.189269 * s + 0.001308 * s * s_sqrt);
-        if q < 0.0 {
-            -z
-        } else {
-            z
-        }
+/// IEEE-754 `#![no_std]` natural logarithm accurate to `< 1 ULP` across all positive `f64` (including subnormals).
+#[inline(always)]
+pub fn fast_ln_f64(x: f64) -> f64 {
+    if x.is_nan() {
+        return f64::NAN;
     }
+    if x <= 0.0 {
+        return f64::NEG_INFINITY;
+    }
+    if x.is_infinite() {
+        return f64::INFINITY;
+    }
+    let (x_norm, sub_exp) = if x < f64::from_bits(0x0010_0000_0000_0000) {
+        (x * 4_503_599_627_370_496.0f64, -52i32)
+    } else {
+        (x, 0i32)
+    };
+    let bits = x_norm.to_bits();
+    let mut exp = ((bits >> 52) as i32) - 1023 + sub_exp;
+    let mut m = f64::from_bits((bits & 0x000f_ffff_ffff_ffff) | 0x3ff0_0000_0000_0000);
+    if m > core::f64::consts::SQRT_2 {
+        m *= 0.5;
+        exp += 1;
+    }
+    let y = (m - 1.0) / (m + 1.0);
+    let y2 = y * y;
+    let ln_m = 2.0
+        * y
+        * (1.0
+            + y2 * (1.0 / 3.0
+                + y2 * (1.0 / 5.0
+                    + y2 * (1.0 / 7.0
+                        + y2 * (1.0 / 9.0
+                            + y2 * (1.0 / 11.0
+                                + y2 * (1.0 / 13.0
+                                    + y2 * (1.0 / 15.0 + y2 * (1.0 / 17.0)))))))));
+    (exp as f64) * core::f64::consts::LN_2 + ln_m
+}
+
+/// Peter Acklam's rational approximation for inverse standard normal CDF `Phi^{-1}(p)` in `f64`
+/// (relative accuracy `< 1.15e-9` across `(0, 1)` with smooth continuity across all branches).
+#[allow(clippy::excessive_precision)]
+pub fn inv_normal_cdf_f64(p: f64) -> f64 {
+    if !p.is_finite() {
+        return f64::NAN;
+    }
+    let p_clamped = p.clamp(1.0e-12, 1.0 - 1.0e-12);
+    const A: [f64; 6] = [
+        -3.969683028665376e+01,
+        2.209460984245205e+02,
+        -2.759285104469687e+02,
+        1.383577518672690e+02,
+        -3.066479806614716e+01,
+        2.506628277459239e+00,
+    ];
+    const B: [f64; 5] = [
+        -5.447609879822406e+01,
+        1.615858368580409e+02,
+        -1.556989798598866e+02,
+        6.680131188771972e+01,
+        -1.328068155288572e+01,
+    ];
+    const C: [f64; 6] = [
+        -7.784894002430293e-03,
+        -3.223964580411365e-01,
+        -2.400758277161838e+00,
+        -2.549732539343734e+00,
+        4.374664141464968e+00,
+        2.938163982698783e+00,
+    ];
+    const D: [f64; 4] = [
+        7.784695709041462e-03,
+        3.224671290700398e-01,
+        2.445134137142996e+00,
+        3.754408661907416e+00,
+    ];
+    const PLOW: f64 = 0.02425;
+    const PHIGH: f64 = 1.0 - PLOW;
+
+    if p_clamped < PLOW {
+        let q = fast_sqrt_scalar_f64(-2.0 * fast_ln_f64(p_clamped));
+        let num = ((((C[0] * q + C[1]) * q + C[2]) * q + C[3]) * q + C[4]) * q + C[5];
+        let den = (((D[0] * q + D[1]) * q + D[2]) * q + D[3]) * q + 1.0;
+        num / den
+    } else if p_clamped > PHIGH {
+        let q = fast_sqrt_scalar_f64(-2.0 * fast_ln_f64(1.0 - p_clamped));
+        let num = ((((C[0] * q + C[1]) * q + C[2]) * q + C[3]) * q + C[4]) * q + C[5];
+        let den = (((D[0] * q + D[1]) * q + D[2]) * q + D[3]) * q + 1.0;
+        -num / den
+    } else {
+        let q = p_clamped - 0.5;
+        let r = q * q;
+        let num = (((((A[0] * r + A[1]) * r + A[2]) * r + A[3]) * r + A[4]) * r + A[5]) * q;
+        let den = ((((B[0] * r + B[1]) * r + B[2]) * r + B[3]) * r + B[4]) * r + 1.0;
+        num / den
+    }
+}
+
+/// Peter Acklam's rational approximation for inverse standard normal CDF `Phi^{-1}(p)` in `f32`.
+/// Clamped to `[0.0001, 0.9999]` matching `triad-core` and `lob_triad.gate.inv_normal_cdf`,
+/// evaluated in `f64` for `< 1e-6` accuracy and smooth continuity across all `p`.
+pub fn inv_normal_cdf(p: f32) -> f32 {
+    let p_clamped = (p.clamp(0.0001f32, 0.9999f32)) as f64;
+    inv_normal_cdf_f64(p_clamped) as f32
 }
 
 #[inline(always)]
@@ -330,20 +408,23 @@ pub fn reset_arena(arena: &mut LOBStateArena) {
 // Level-3 Order Book, Top-of-Book, Quote-Flicker Splitter & OFI
 // ============================================================================
 
+const ORDER_MASK: usize = MAX_ORDERS - 1;
+const _: () = assert!(MAX_ORDERS.is_power_of_two());
+
 #[inline(always)]
 fn hash_order_id(order_id: u64) -> usize {
     let mut x = order_id;
     x ^= x >> 33;
     x = x.wrapping_mul(0xff51_afd7_ed55_8ccd);
     x ^= x >> 33;
-    (x as usize) % MAX_ORDERS
+    (x as usize) & ORDER_MASK
 }
 
 #[inline(always)]
 fn find_order_slot(arena: &LOBStateArena, order_id: u64) -> Option<usize> {
     let hash = hash_order_id(order_id);
     for probe in 0..MAX_ORDERS {
-        let idx = (hash + probe) % MAX_ORDERS;
+        let idx = (hash + probe) & ORDER_MASK;
         let slot = arena.order_lookup[idx];
         if slot == SLOT_EMPTY {
             return None;
@@ -362,12 +443,36 @@ fn find_order_slot(arena: &LOBStateArena, order_id: u64) -> Option<usize> {
     None
 }
 
+/// Returns the number of linear-probing steps required to locate (or confirm absence of) `order_id`.
+/// Exposed for verifying O(1) lookup stability without tombstone exhaustion.
+pub fn order_lookup_probe_steps(arena: &LOBStateArena, order_id: u64) -> usize {
+    let hash = hash_order_id(order_id);
+    for probe in 0..MAX_ORDERS {
+        let idx = (hash + probe) & ORDER_MASK;
+        let slot = arena.order_lookup[idx];
+        if slot == SLOT_EMPTY {
+            return probe + 1;
+        }
+        if slot == SLOT_TOMBSTONE {
+            continue;
+        }
+        let s = slot as usize;
+        if s < MAX_ORDERS
+            && (arena.orders[s].flags & FLAG_ACTIVE) != 0
+            && arena.orders[s].order_id == order_id
+        {
+            return probe + 1;
+        }
+    }
+    MAX_ORDERS
+}
+
 #[inline(always)]
 fn insert_order_slot(arena: &mut LOBStateArena, order_id: u64, slot: usize) {
     let hash = hash_order_id(order_id);
     let mut first_tombstone: Option<usize> = None;
     for probe in 0..MAX_ORDERS {
-        let idx = (hash + probe) % MAX_ORDERS;
+        let idx = (hash + probe) & ORDER_MASK;
         let existing = arena.order_lookup[idx];
         if existing == SLOT_EMPTY {
             let target = first_tombstone.unwrap_or(idx);
@@ -389,11 +494,14 @@ fn insert_order_slot(arena: &mut LOBStateArena, order_id: u64, slot: usize) {
     }
 }
 
+/// Zero-allocation open-addressing backward-shift deletion (Knuth Algorithm R).
+/// Eliminates tombstones completely so `order_lookup[4096]` never degrades to O(4096) linear scans.
 #[inline(always)]
 fn remove_order_slot(arena: &mut LOBStateArena, order_id: u64) {
     let hash = hash_order_id(order_id);
+    let mut found_idx: Option<usize> = None;
     for probe in 0..MAX_ORDERS {
-        let idx = (hash + probe) % MAX_ORDERS;
+        let idx = (hash + probe) & ORDER_MASK;
         let slot = arena.order_lookup[idx];
         if slot == SLOT_EMPTY {
             return;
@@ -401,10 +509,35 @@ fn remove_order_slot(arena: &mut LOBStateArena, order_id: u64) {
         if slot == SLOT_TOMBSTONE {
             continue;
         }
-        if (slot as usize) < MAX_ORDERS && arena.orders[slot as usize].order_id == order_id {
-            arena.order_lookup[idx] = SLOT_TOMBSTONE;
-            return;
+        let s = slot as usize;
+        if s < MAX_ORDERS && arena.orders[s].order_id == order_id {
+            found_idx = Some(idx);
+            break;
         }
+    }
+
+    let Some(mut hole) = found_idx else {
+        return;
+    };
+
+    arena.order_lookup[hole] = SLOT_EMPTY;
+    let mut j = (hole + 1) & ORDER_MASK;
+    for _ in 0..(2 * MAX_ORDERS) {
+        let slot_j = arena.order_lookup[j];
+        if slot_j == SLOT_EMPTY {
+            break;
+        }
+        if slot_j != SLOT_TOMBSTONE && (slot_j as usize) < MAX_ORDERS {
+            let home = hash_order_id(arena.orders[slot_j as usize].order_id);
+            let dist_hole = hole.wrapping_sub(home) & ORDER_MASK;
+            let dist_j = j.wrapping_sub(home) & ORDER_MASK;
+            if dist_hole < dist_j {
+                arena.order_lookup[hole] = slot_j;
+                arena.order_lookup[j] = SLOT_EMPTY;
+                hole = j;
+            }
+        }
+        j = (j + 1) & ORDER_MASK;
     }
 }
 
@@ -690,7 +823,9 @@ pub fn process_tick(
                 let old_volume = arena.orders[slot].volume;
                 let old_side = arena.orders[slot].side;
 
-                remove_depth(arena, old_side, old_price, old_volume, false);
+                // Decrement old level's order count because `add_depth` below increments
+                // the destination level's order count by +1 (fixes +1 order_counts leak).
+                remove_depth(arena, old_side, old_price, old_volume, true);
 
                 let mut flags = FLAG_ACTIVE;
                 if is_flicker {
@@ -1051,4 +1186,135 @@ pub fn evaluate_triad_tie_breaker(
     let drift = abs_f32(final_norm_sq - initial_norm_sq);
     venue_state[..c].copy_from_slice(&v_new[..c]);
     drift
+}
+
+// ============================================================================
+// Batched Tick Processing, Parameter Setters & Level Order-Count Inspection
+// ============================================================================
+
+/// Processes a batch of `count` Level-3 market ticks in a single FFI call.
+/// Returns `0` on success, or `-1` immediately if any tick has an invalid action/side.
+pub fn process_ticks_batch(
+    arena: &mut LOBStateArena,
+    actions: &[u8],
+    order_ids: &[u64],
+    sides: &[u8],
+    prices: &[u32],
+    volumes: &[u32],
+    timestamps_ns: &[u64],
+) -> i32 {
+    let n = actions.len();
+    if order_ids.len() < n
+        || sides.len() < n
+        || prices.len() < n
+        || volumes.len() < n
+        || timestamps_ns.len() < n
+    {
+        return -1;
+    }
+    for i in 0..n {
+        let rc = process_tick(
+            arena,
+            actions[i],
+            order_ids[i],
+            sides[i],
+            prices[i],
+            volumes[i],
+            timestamps_ns[i],
+        );
+        if rc != 0 {
+            return rc;
+        }
+    }
+    0
+}
+
+/// Configures 3-point discrete Morse gate tuning parameters (`variance`, `chi2_threshold`, `tau_ref_ns`).
+/// Passing `0.0` (or `0` for `tau_ref_ns`) leaves that parameter unchanged.
+/// Rejects non-finite or negative floating-point parameters with `-1`.
+pub fn set_morse_params(
+    morse: &mut MorseGateState,
+    variance: f32,
+    chi2_threshold: f32,
+    tau_ref_ns: u64,
+) -> i32 {
+    if !variance.is_finite() || variance < 0.0 || !chi2_threshold.is_finite() || chi2_threshold < 0.0 {
+        return -1;
+    }
+    if variance > 0.0 {
+        morse.variance = variance;
+    }
+    if chi2_threshold > 0.0 {
+        morse.chi2_threshold = chi2_threshold;
+    }
+    if tau_ref_ns > 0 {
+        morse.tau_ref_ns = tau_ref_ns;
+    }
+    0
+}
+
+/// Configures `so(C)` triad tie-breaker tensor (`512` floats), `venue_state` (`8` floats),
+/// `market_regime` (`8` floats), and `num_venues` (`2..=8`, or `0` to leave unchanged).
+pub fn set_triad_params(
+    arena: &mut LOBStateArena,
+    triad_tensor: Option<&[f32; MAX_CHANNELS * MAX_CHANNELS * MAX_CHANNELS]>,
+    venue_state: Option<&[f32; MAX_CHANNELS]>,
+    market_regime: Option<&[f32; MAX_CHANNELS]>,
+    num_venues: u64,
+) -> i32 {
+    if num_venues != 0 && !(2..=MAX_CHANNELS as u64).contains(&num_venues) {
+        return -1;
+    }
+    if let Some(t) = triad_tensor {
+        if t.iter().any(|x| !x.is_finite()) {
+            return -1;
+        }
+    }
+    if let Some(v) = venue_state {
+        if v.iter().any(|x| !x.is_finite()) {
+            return -1;
+        }
+    }
+    if let Some(m) = market_regime {
+        if m.iter().any(|x| !x.is_finite()) {
+            return -1;
+        }
+    }
+    if let Some(t) = triad_tensor {
+        arena.triad_tensor.copy_from_slice(t);
+    }
+    if let Some(v) = venue_state {
+        arena.venue_state.copy_from_slice(v);
+    }
+    if let Some(m) = market_regime {
+        arena.market_regime.copy_from_slice(m);
+    }
+    if num_venues != 0 {
+        arena.num_venues = num_venues;
+    }
+    0
+}
+
+/// Returns the active order count at `(side, price)`, or `0` if that price level is empty,
+/// or `-1` on invalid `side`.
+pub fn get_level_order_count(arena: &LOBStateArena, side: u8, price: u32) -> i32 {
+    if side == SIDE_BID {
+        let n = (arena.num_bid_levels as usize).min(MAX_LEVELS_PER_SIDE);
+        for i in 0..n {
+            if arena.bid_prices[i] == price {
+                return arena.bid_order_counts[i] as i32;
+            }
+        }
+        0
+    } else if side == SIDE_ASK {
+        let n = (arena.num_ask_levels as usize).min(MAX_LEVELS_PER_SIDE);
+        for i in 0..n {
+            if arena.ask_prices[i] == price {
+                return arena.ask_order_counts[i] as i32;
+            }
+        }
+        0
+    } else {
+        -1
+    }
 }

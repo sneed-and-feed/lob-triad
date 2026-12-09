@@ -303,6 +303,83 @@ int32_t lob_arena_evaluate_triad(
     float *drift_out
 );
 
+/**
+ * @brief Evaluates Peter Acklam's inverse standard normal CDF Phi^{-1}(p) in float32
+ *        (clamped to [0.0001, 0.9999], evaluated in f64 for < 1e-6 accuracy).
+ */
+float lob_inv_normal_cdf_f32(float p);
+
+/**
+ * @brief Processes a columnar batch of @p count Level-3 market event ticks in one FFI call.
+ * @return 0 on success, -1 on invalid pointer/alignment/overlap or invalid tick action/side.
+ */
+int32_t lob_arena_process_ticks_batch(
+    LOBStateArena *arena_ptr,
+    const uint8_t *actions,
+    const uint64_t *order_ids,
+    const uint8_t *sides,
+    const uint32_t *prices,
+    const uint32_t *volumes,
+    const uint64_t *timestamps_ns,
+    size_t count
+);
+
+/**
+ * @brief Configures discrete Morse gate parameters (pass 0.0f / 0 to leave a field unchanged).
+ * @return 0 on success, -1 on invalid pointer/alignment or negative/non-finite parameters.
+ */
+int32_t lob_arena_set_morse_params(
+    LOBStateArena *arena_ptr,
+    float variance,
+    float chi2_threshold,
+    uint64_t tau_ref_ns
+);
+
+/**
+ * @brief Configures so(C) triad tie-breaker tensor (512 floats), venue_state (8 floats),
+ *        market_regime (8 floats), and num_venues (2..=8, or 0 to leave unchanged).
+ *        Any pointer argument may be NULL to keep existing arena data unchanged.
+ * @return 0 on success, -1 on invalid pointer/alignment/overlap, out-of-range num_venues, or non-finite values.
+ */
+int32_t lob_arena_set_triad_params(
+    LOBStateArena *arena_ptr,
+    const float *triad_tensor,
+    const float *venue_state,
+    const float *market_regime,
+    uint64_t num_venues
+);
+
+/**
+ * @brief Reads current venue_state (8 floats) and num_venues from LOBStateArena.
+ */
+int32_t lob_arena_get_triad_state(
+    const LOBStateArena *arena_ptr,
+    float *venue_state_out,
+    uint64_t *num_venues_out
+);
+
+/**
+ * @brief Returns active order count at price level (side, price), 0 if absent, or -1 on invalid input.
+ */
+int32_t lob_arena_get_level_order_count(
+    const LOBStateArena *arena_ptr,
+    uint8_t side,
+    uint32_t price
+);
+
+/**
+ * @brief Reads core arena telemetry counters (any output pointer may be NULL).
+ */
+int32_t lob_arena_get_telemetry(
+    const LOBStateArena *arena_ptr,
+    uint64_t *ticks_processed,
+    uint64_t *trades_count,
+    uint64_t *total_trades_volume,
+    uint64_t *spoof_cancels_count,
+    uint64_t *total_spoof_volume,
+    uint16_t *active_orders_count
+);
+
 #ifdef __cplusplus
 }
 #endif

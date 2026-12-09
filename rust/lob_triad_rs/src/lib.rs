@@ -490,6 +490,36 @@ fn is_valid_opt_out_ptr<T>(ptr: *mut T, arena_ptr: *const LOBStateArena) -> bool
     out_end <= arena_start || out_start >= arena_end
 }
 
+#[inline(always)]
+fn byte_ranges_overlap(a_addr: usize, a_bytes: usize, b_addr: usize, b_bytes: usize) -> bool {
+    if a_bytes == 0 || b_bytes == 0 {
+        return false;
+    }
+    a_addr < b_addr.saturating_add(b_bytes) && b_addr < a_addr.saturating_add(a_bytes)
+}
+
+#[inline(always)]
+fn is_valid_opt_in_slice<T>(ptr: *const T, count: usize, arena_ptr: *const LOBStateArena) -> bool {
+    if ptr.is_null() {
+        return count == 0;
+    }
+    if !ptr.is_aligned() {
+        return false;
+    }
+    let Some(bytes) = count.checked_mul(size_of::<T>()) else {
+        return false;
+    };
+    if bytes > isize::MAX as usize {
+        return false;
+    }
+    !byte_ranges_overlap(
+        ptr as usize,
+        bytes,
+        arena_ptr as usize,
+        size_of::<LOBStateArena>(),
+    )
+}
+
 /// Returns `sizeof(LOBStateArena)` in bytes (`254,720`).
 #[no_mangle]
 pub extern "C" fn lob_arena_size_bytes() -> usize {
@@ -679,6 +709,223 @@ pub unsafe extern "C" fn lob_arena_evaluate_triad(
     let drift = (*arena_ptr).evaluate_triad_tie_breaker(eta);
     if !drift_out.is_null() {
         *drift_out = drift;
+    }
+    0
+}
+
+/// Evaluates Peter Acklam's inverse standard normal CDF `Phi^{-1}(p)` in `f32`.
+#[no_mangle]
+pub extern "C" fn lob_inv_normal_cdf_f32(p: f32) -> f32 {
+    safe_core::inv_normal_cdf(p)
+}
+
+/// Processes a columnar batch of `count` Level-3 market event ticks in a single FFI call.
+///
+/// # Safety
+/// `arena_ptr` must be a valid 64-byte aligned pointer to an initialized `LOBStateArena`.
+/// When `count > 0`, all six input array pointers must be non-null, properly aligned,
+/// non-overlapping with `arena_ptr`, and valid for `count` elements.
+#[no_mangle]
+pub unsafe extern "C" fn lob_arena_process_ticks_batch(
+    arena_ptr: *mut LOBStateArena,
+    actions: *const u8,
+    order_ids: *const u64,
+    sides: *const u8,
+    prices: *const u32,
+    volumes: *const u32,
+    timestamps_ns: *const u64,
+    count: usize,
+) -> i32 {
+    if !is_valid_arena_ptr(arena_ptr) {
+        return -1;
+    }
+    if count == 0 {
+        return 0;
+    }
+    if !is_valid_opt_in_slice(actions, count, arena_ptr)
+        || !is_valid_opt_in_slice(order_ids, count, arena_ptr)
+        || !is_valid_opt_in_slice(sides, count, arena_ptr)
+        || !is_valid_opt_in_slice(prices, count, arena_ptr)
+        || !is_valid_opt_in_slice(volumes, count, arena_ptr)
+        || !is_valid_opt_in_slice(timestamps_ns, count, arena_ptr)
+    {
+        return -1;
+    }
+    let actions_s = core::slice::from_raw_parts(actions, count);
+    let order_ids_s = core::slice::from_raw_parts(order_ids, count);
+    let sides_s = core::slice::from_raw_parts(sides, count);
+    let prices_s = core::slice::from_raw_parts(prices, count);
+    let volumes_s = core::slice::from_raw_parts(volumes, count);
+    let timestamps_s = core::slice::from_raw_parts(timestamps_ns, count);
+    safe_core::process_ticks_batch(
+        &mut *arena_ptr,
+        actions_s,
+        order_ids_s,
+        sides_s,
+        prices_s,
+        volumes_s,
+        timestamps_s,
+    )
+}
+
+/// Sets discrete Morse gate parameters (`variance`, `chi2_threshold`, `tau_ref_ns`).
+/// Passing `0.0` (or `0` for `tau_ref_ns`) leaves that parameter unchanged.
+///
+/// # Safety
+/// `arena_ptr` must be a valid 64-byte aligned pointer to `LOBStateArena`.
+#[no_mangle]
+pub unsafe extern "C" fn lob_arena_set_morse_params(
+    arena_ptr: *mut LOBStateArena,
+    variance: f32,
+    chi2_threshold: f32,
+    tau_ref_ns: u64,
+) -> i32 {
+    if !is_valid_arena_ptr(arena_ptr) {
+        return -1;
+    }
+    safe_core::set_morse_params(&mut (*arena_ptr).morse, variance, chi2_threshold, tau_ref_ns)
+}
+
+/// Sets `so(C)` triad tie-breaker parameters (`triad_tensor` [512], `venue_state` [8],
+/// `market_regime` [8], `num_venues` in `2..=8` or `0` to leave unchanged).
+/// Any pointer argument may be NULL to keep the existing arena buffer unchanged.
+///
+/// # Safety
+/// `arena_ptr` must be a valid 64-byte aligned pointer to `LOBStateArena`.
+/// Non-null input pointers must be aligned, non-overlapping with `arena_ptr`, and readable for
+/// their required element counts (`512`, `8`, `8`).
+#[no_mangle]
+pub unsafe extern "C" fn lob_arena_set_triad_params(
+    arena_ptr: *mut LOBStateArena,
+    triad_tensor: *const f32,
+    venue_state: *const f32,
+    market_regime: *const f32,
+    num_venues: u64,
+) -> i32 {
+    if !is_valid_arena_ptr(arena_ptr) {
+        return -1;
+    }
+    const TENSOR_LEN: usize = MAX_CHANNELS * MAX_CHANNELS * MAX_CHANNELS;
+    if (!triad_tensor.is_null() && !is_valid_opt_in_slice(triad_tensor, TENSOR_LEN, arena_ptr))
+        || (!venue_state.is_null() && !is_valid_opt_in_slice(venue_state, MAX_CHANNELS, arena_ptr))
+        || (!market_regime.is_null()
+            && !is_valid_opt_in_slice(market_regime, MAX_CHANNELS, arena_ptr))
+    {
+        return -1;
+    }
+    let t_opt = if triad_tensor.is_null() {
+        None
+    } else {
+        Some(&*(triad_tensor as *const [f32; TENSOR_LEN]))
+    };
+    let v_opt = if venue_state.is_null() {
+        None
+    } else {
+        Some(&*(venue_state as *const [f32; MAX_CHANNELS]))
+    };
+    let m_opt = if market_regime.is_null() {
+        None
+    } else {
+        Some(&*(market_regime as *const [f32; MAX_CHANNELS]))
+    };
+    safe_core::set_triad_params(&mut *arena_ptr, t_opt, v_opt, m_opt, num_venues)
+}
+
+/// Reads the current `venue_state` (`8` floats) and `num_venues` from `LOBStateArena`.
+///
+/// # Safety
+/// `arena_ptr` must be a valid 64-byte aligned pointer to `LOBStateArena`.
+/// If non-null, `venue_state_out` must be aligned, non-overlapping, and writable for `8` floats.
+#[no_mangle]
+pub unsafe extern "C" fn lob_arena_get_triad_state(
+    arena_ptr: *const LOBStateArena,
+    venue_state_out: *mut f32,
+    num_venues_out: *mut u64,
+) -> i32 {
+    if !is_valid_arena_ptr(arena_ptr) || !is_valid_opt_out_ptr(num_venues_out, arena_ptr) {
+        return -1;
+    }
+    if !venue_state_out.is_null() {
+        if !venue_state_out.is_aligned()
+            || byte_ranges_overlap(
+                venue_state_out as usize,
+                MAX_CHANNELS * size_of::<f32>(),
+                arena_ptr as usize,
+                size_of::<LOBStateArena>(),
+            )
+        {
+            return -1;
+        }
+    }
+    let arena = &*arena_ptr;
+    if !venue_state_out.is_null() {
+        core::ptr::copy_nonoverlapping(arena.venue_state.as_ptr(), venue_state_out, MAX_CHANNELS);
+    }
+    if !num_venues_out.is_null() {
+        *num_venues_out = arena.num_venues;
+    }
+    0
+}
+
+/// Returns the active order count at price level `(side, price)`, or `0` if absent, or `-1` on invalid input.
+///
+/// # Safety
+/// `arena_ptr` must be a valid 64-byte aligned pointer to `LOBStateArena`.
+#[no_mangle]
+pub unsafe extern "C" fn lob_arena_get_level_order_count(
+    arena_ptr: *const LOBStateArena,
+    side: u8,
+    price: u32,
+) -> i32 {
+    if !is_valid_arena_ptr(arena_ptr) {
+        return -1;
+    }
+    safe_core::get_level_order_count(&*arena_ptr, side, price)
+}
+
+/// Reads core arena telemetry counters (any output pointer may be NULL).
+///
+/// # Safety
+/// `arena_ptr` must be a valid 64-byte aligned pointer to `LOBStateArena`.
+/// Non-null output pointers must be aligned and non-overlapping with `arena_ptr`.
+#[no_mangle]
+pub unsafe extern "C" fn lob_arena_get_telemetry(
+    arena_ptr: *const LOBStateArena,
+    ticks_processed: *mut u64,
+    trades_count: *mut u64,
+    total_trades_volume: *mut u64,
+    spoof_cancels_count: *mut u64,
+    total_spoof_volume: *mut u64,
+    active_orders_count: *mut u16,
+) -> i32 {
+    if !is_valid_arena_ptr(arena_ptr)
+        || !is_valid_opt_out_ptr(ticks_processed, arena_ptr)
+        || !is_valid_opt_out_ptr(trades_count, arena_ptr)
+        || !is_valid_opt_out_ptr(total_trades_volume, arena_ptr)
+        || !is_valid_opt_out_ptr(spoof_cancels_count, arena_ptr)
+        || !is_valid_opt_out_ptr(total_spoof_volume, arena_ptr)
+        || !is_valid_opt_out_ptr(active_orders_count, arena_ptr)
+    {
+        return -1;
+    }
+    let arena = &*arena_ptr;
+    if !ticks_processed.is_null() {
+        *ticks_processed = arena.ticks_processed;
+    }
+    if !trades_count.is_null() {
+        *trades_count = arena.trades_count;
+    }
+    if !total_trades_volume.is_null() {
+        *total_trades_volume = arena.total_trades_volume;
+    }
+    if !spoof_cancels_count.is_null() {
+        *spoof_cancels_count = arena.spoof_cancels_count;
+    }
+    if !total_spoof_volume.is_null() {
+        *total_spoof_volume = arena.total_spoof_volume;
+    }
+    if !active_orders_count.is_null() {
+        *active_orders_count = arena.active_orders_count;
     }
     0
 }
@@ -974,5 +1221,200 @@ mod tests {
         assert_eq!(approx_ln(f32::INFINITY), f32::INFINITY);
         assert_eq!(approx_ln(0.0), f32::NEG_INFINITY);
         assert_eq!(approx_ln(-5.0), f32::NEG_INFINITY);
+    }
+
+    #[test]
+    fn test_inv_normal_cdf_acklam_accuracy_and_continuity() {
+        // Reference Phi^{-1}(p) values to 8 decimal places
+        let cases: [(f32, f64); 8] = [
+            (0.01, -2.32634787),
+            (0.10, -1.28155157),
+            (0.50, 0.0),
+            (0.75, 0.67448975),
+            (0.90, 1.28155157),
+            (0.92, 1.40507156),
+            (0.95, 1.64485363),
+            (0.99, 2.32634787),
+        ];
+        for (p, expected) in cases {
+            let got = safe_core::inv_normal_cdf(p) as f64;
+            assert!(
+                (got - expected).abs() < 1e-5,
+                "inv_normal_cdf({p}) = {got}, expected {expected}, err = {}",
+                (got - expected).abs()
+            );
+            assert_eq!(lob_inv_normal_cdf_f32(p), safe_core::inv_normal_cdf(p));
+        }
+
+        // Smooth continuity across |q| = 0.42 (p = 0.08 and p = 0.92) where the old bug had a 22x cliff
+        let z_lo_minus = safe_core::inv_normal_cdf(0.0799);
+        let z_lo_exact = safe_core::inv_normal_cdf(0.0800);
+        let z_lo_plus = safe_core::inv_normal_cdf(0.0801);
+        assert!(z_lo_minus < z_lo_exact && z_lo_exact < z_lo_plus);
+        assert!((z_lo_plus - z_lo_minus).abs() < 2e-3);
+
+        let z_hi_minus = safe_core::inv_normal_cdf(0.9199);
+        let z_hi_exact = safe_core::inv_normal_cdf(0.9200);
+        let z_hi_plus = safe_core::inv_normal_cdf(0.9201);
+        assert!(z_hi_minus < z_hi_exact && z_hi_exact < z_hi_plus);
+        assert!((z_hi_plus - z_hi_minus).abs() < 2e-3);
+        assert!((z_lo_exact + z_hi_exact).abs() < 1e-5);
+    }
+
+    #[test]
+    fn test_tombstone_free_knuth_r_12000_cycles_and_replace_order_counts() {
+        let mut arena = alloc_arena();
+
+        // Keep 64 resting orders on bid & ask while churning >12,000 add/cancel cycles
+        for k in 0..64u64 {
+            assert_eq!(
+                arena.process_tick(ACTION_ADD, 1 + k, SIDE_BID, 10000 - (k as u32), 10, k * 10),
+                0
+            );
+        }
+
+        let cycles: u64 = if cfg!(miri) { 256 } else { 12_000 };
+        for c in 0..cycles {
+            let oid = 10_000 + c;
+            let p = 10050 + ((c % 16) as u32);
+            assert_eq!(arena.process_tick(ACTION_ADD, oid, SIDE_ASK, p, 25, c * 100 + 1), 0);
+            assert_eq!(arena.process_tick(ACTION_CANCEL, oid, SIDE_ASK, p, 25, c * 100 + 2), 0);
+        }
+
+        // Zero tombstones anywhere in order_lookup[4096]
+        assert!(
+            arena.order_lookup.iter().all(|&s| s != SLOT_TOMBSTONE),
+            "Found tombstones in order_lookup after Knuth Algorithm R deletion"
+        );
+        assert_eq!(arena.active_orders_count, 64);
+
+        // Average probe length must stay O(1) (no linear degradation!)
+        let mut total_probes = 0usize;
+        for k in 0..64u64 {
+            total_probes += safe_core::order_lookup_probe_steps(&arena, 1 + k);
+        }
+        // Also probe 256 absent IDs
+        for k in 0..256u64 {
+            total_probes += safe_core::order_lookup_probe_steps(&arena, 999_000 + k);
+        }
+        let avg_probes = (total_probes as f64) / 320.0;
+        assert!(
+            avg_probes < 3.0,
+            "Probe length degraded after {cycles} add/cancel cycles: avg_probes={avg_probes}"
+        );
+
+        // Exact order_counts across repeated ACTION_REPLACE (same-level and cross-level)
+        assert_eq!(arena.process_tick(ACTION_ADD, 500_001, SIDE_BID, 10100, 10, 1), 0);
+        assert_eq!(arena.process_tick(ACTION_ADD, 500_002, SIDE_BID, 10100, 20, 2), 0);
+        assert_eq!(safe_core::get_level_order_count(&arena, SIDE_BID, 10100), 2);
+
+        for r in 0..500u32 {
+            // Same-price volume replace must NOT leak order_counts
+            assert_eq!(
+                arena.process_tick(ACTION_REPLACE, 500_001, SIDE_BID, 10100, 10 + (r % 5), 10 + r as u64),
+                0
+            );
+            assert_eq!(safe_core::get_level_order_count(&arena, SIDE_BID, 10100), 2);
+            // Cross-price replace must move count cleanly between levels
+            assert_eq!(
+                arena.process_tick(ACTION_REPLACE, 500_001, SIDE_BID, 10101, 15, 20 + r as u64),
+                0
+            );
+            assert_eq!(safe_core::get_level_order_count(&arena, SIDE_BID, 10100), 1);
+            assert_eq!(safe_core::get_level_order_count(&arena, SIDE_BID, 10101), 1);
+            assert_eq!(
+                arena.process_tick(ACTION_REPLACE, 500_001, SIDE_BID, 10100, 10, 30 + r as u64),
+                0
+            );
+            assert_eq!(safe_core::get_level_order_count(&arena, SIDE_BID, 10100), 2);
+            assert_eq!(safe_core::get_level_order_count(&arena, SIDE_BID, 10101), 0);
+        }
+
+        // Verify full-table (4096/4096) Knuth R deletion correctness when not under Miri
+        if !cfg!(miri) {
+            let mut full = alloc_arena();
+            for i in 1..=(MAX_ORDERS as u64) {
+                let p = 10000 + ((i % 100) as u32);
+                assert_eq!(full.process_tick(ACTION_ADD, i, SIDE_BID, p, 1, i), 0);
+            }
+            assert_eq!(full.active_orders_count, MAX_ORDERS as u16);
+            // Cancel half of the orders from a 100%-full table and ensure all remaining are still found
+            for i in (1..=(MAX_ORDERS as u64)).step_by(2) {
+                assert_eq!(full.process_tick(ACTION_CANCEL, i, SIDE_BID, 10000, 1, i + 10_000), 0);
+            }
+            assert_eq!(full.active_orders_count, (MAX_ORDERS / 2) as u16);
+            assert!(full.order_lookup.iter().all(|&s| s != SLOT_TOMBSTONE));
+            for i in (2..=(MAX_ORDERS as u64)).step_by(2) {
+                assert_eq!(full.process_tick(ACTION_CANCEL, i, SIDE_BID, 10000, 1, i + 20_000), 0);
+            }
+            assert_eq!(full.active_orders_count, 0);
+            assert_eq!(full.num_bid_levels, 0);
+        }
+    }
+
+    #[test]
+    fn test_batch_ticks_and_param_setters_c_abi() {
+        let mut a_single = alloc_arena();
+        let mut a_batch = alloc_arena();
+
+        let actions = [ACTION_ADD, ACTION_ADD, ACTION_REPLACE, ACTION_EXECUTE, ACTION_CANCEL];
+        let oids = [1u64, 2, 2, 1, 2];
+        let sides = [SIDE_BID, SIDE_ASK, SIDE_ASK, SIDE_BID, SIDE_ASK];
+        let prices = [10000u32, 10050, 10045, 10000, 10045];
+        let vols = [20u32, 30, 25, 10, 25];
+        let ts = [100u64, 200, 300, 400, 500];
+
+        for i in 0..actions.len() {
+            assert_eq!(
+                a_single.process_tick(actions[i], oids[i], sides[i], prices[i], vols[i], ts[i]),
+                0
+            );
+        }
+        unsafe {
+            assert_eq!(
+                lob_arena_process_ticks_batch(
+                    &mut *a_batch,
+                    actions.as_ptr(),
+                    oids.as_ptr(),
+                    sides.as_ptr(),
+                    prices.as_ptr(),
+                    vols.as_ptr(),
+                    ts.as_ptr(),
+                    actions.len()
+                ),
+                0
+            );
+            assert_eq!(a_single.best_bid(), a_batch.best_bid());
+            assert_eq!(a_single.best_ask(), a_batch.best_ask());
+            assert_eq!(a_single.cum_raw_ofi, a_batch.cum_raw_ofi);
+            assert_eq!(lob_arena_get_level_order_count(&*a_batch, SIDE_BID, 10000), 1);
+            assert_eq!(lob_arena_get_level_order_count(&*a_batch, SIDE_ASK, 10045), 0);
+
+            assert_eq!(lob_arena_set_morse_params(&mut *a_batch, 2.5, 15.0, 500_000), 0);
+            assert_eq!(a_batch.morse.variance, 2.5);
+            assert_eq!(a_batch.morse.chi2_threshold, 15.0);
+            assert_eq!(a_batch.morse.tau_ref_ns, 500_000);
+            assert_eq!(lob_arena_set_morse_params(&mut *a_batch, f32::NAN, 0.0, 0), -1);
+
+            let mut tensor = [0.0f32; MAX_CHANNELS * MAX_CHANNELS * MAX_CHANNELS];
+            tensor[8] = 2.0;
+            tensor[1] = -2.0;
+            let vs = [0.6f32, 0.8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+            let mr = [1.0f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+            assert_eq!(
+                lob_arena_set_triad_params(&mut *a_batch, tensor.as_ptr(), vs.as_ptr(), mr.as_ptr(), 2),
+                0
+            );
+            let mut vs_out = [0.0f32; MAX_CHANNELS];
+            let mut nv_out = 0u64;
+            assert_eq!(lob_arena_get_triad_state(&*a_batch, vs_out.as_mut_ptr(), &mut nv_out), 0);
+            assert_eq!(nv_out, 2);
+            assert_eq!(vs_out[0], 0.6);
+            assert_eq!(vs_out[1], 0.8);
+            assert_eq!(
+                lob_arena_set_triad_params(&mut *a_batch, core::ptr::null(), core::ptr::null(), core::ptr::null(), 99),
+                -1
+            );
+        }
     }
 }

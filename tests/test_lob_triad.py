@@ -16,11 +16,12 @@ Verifies:
 from __future__ import annotations
 
 import os
+import statistics
 import time
 import numpy as np
 import pytest
 
-from lob_triad.arena import ARENA_SIZE_BYTES, RustLOBEngine, is_rust_available
+from lob_triad.arena import ARENA_SIZE_BYTES, RustLOBEngine, inv_normal_cdf_native, is_rust_available
 from lob_triad.core import (
     ACTION_ADD,
     ACTION_CANCEL,
@@ -243,3 +244,93 @@ def test_rust_ffi_strict_validation():
         engine.step_morse_gate(float("nan"), 1_000)
     with pytest.raises(ValueError, match="finite"):
         engine.evaluate_triad(float("inf"))
+
+
+def test_inv_normal_cdf_native_accuracy_and_continuity():
+    """Verify native Rust Acklam inv_normal_cdf achieves < 1e-5 error and smooth continuity across |q|=0.42."""
+    _require_or_skip_rust()
+    nd = statistics.NormalDist()
+    for p in (0.01, 0.10, 0.50, 0.75, 0.90, 0.92, 0.95, 0.99):
+        exact = nd.inv_cdf(p)
+        got_rust = inv_normal_cdf_native(p)
+        got_py = inv_normal_cdf(p)
+        assert abs(got_rust - exact) < 1e-5, f"Rust inv_normal_cdf({p})={got_rust} vs exact={exact}"
+        assert abs(got_py - exact) < 1e-5, f"Python inv_normal_cdf({p})={got_py} vs exact={exact}"
+
+    # Verify smooth continuity across |q| = 0.42 (p = 0.08 and p = 0.92)
+    for boundary in (0.08, 0.92):
+        z_lo = inv_normal_cdf_native(boundary - 1e-4)
+        z_mid = inv_normal_cdf_native(boundary)
+        z_hi = inv_normal_cdf_native(boundary + 1e-4)
+        assert z_lo < z_mid < z_hi
+        assert abs(z_hi - z_lo) < 2e-3
+
+
+def test_tombstone_free_stress_12000_cycles_batch_and_replace_order_counts():
+    """Verify >10,000 add/cancel cycles exhibit zero degradation, exact order_counts, and batch C-ABI parity."""
+    _require_or_skip_rust()
+    eng = RustLOBEngine()
+    eng.reset()
+
+    # Seed 64 resting orders
+    for k in range(64):
+        eng.process_tick(ACTION_ADD, 1 + k, SIDE_BID, 10000 - k, 10, k * 10)
+
+    # Run 12,000 add/cancel cycles (24,000 ticks) via batched C-ABI and measure early vs late chunk speed
+    n_cycles = 12_000
+    chunk = 2_000
+    chunk_times = []
+    for block in range(n_cycles // chunk):
+        base_oid = 100_000 + block * chunk
+        actions = np.empty(2 * chunk, dtype=np.uint8)
+        actions[0::2] = ACTION_ADD
+        actions[1::2] = ACTION_CANCEL
+        oids = np.empty(2 * chunk, dtype=np.uint64)
+        ids = np.arange(base_oid, base_oid + chunk, dtype=np.uint64)
+        oids[0::2] = ids
+        oids[1::2] = ids
+        sides = np.full(2 * chunk, SIDE_ASK, dtype=np.uint8)
+        prices = np.empty(2 * chunk, dtype=np.uint32)
+        p_vals = 10050 + (np.arange(chunk, dtype=np.uint32) % 16)
+        prices[0::2] = p_vals
+        prices[1::2] = p_vals
+        vols = np.full(2 * chunk, 25, dtype=np.uint32)
+        ts = np.arange(2 * chunk, dtype=np.uint64) * 10 + block * 1_000_000
+
+        t0 = time.perf_counter()
+        eng.process_ticks_batch(actions, oids, sides, prices, vols, ts)
+        chunk_times.append(time.perf_counter() - t0)
+
+    telem = eng.get_telemetry()
+    assert telem["active_orders_count"] == 64
+    assert telem["ticks_processed"] == 64 + 2 * n_cycles
+    # Late chunk must not degrade linearly relative to early chunk (Knuth Algorithm R)
+    assert chunk_times[-1] < max(chunk_times[0] * 5.0, 0.05), f"Suspected probe degradation: {chunk_times}"
+
+    # Verify ACTION_REPLACE never leaks order_counts
+    eng.process_tick(ACTION_ADD, 900_001, SIDE_BID, 10200, 10, 1)
+    eng.process_tick(ACTION_ADD, 900_002, SIDE_BID, 10200, 20, 2)
+    assert eng.get_level_order_count(SIDE_BID, 10200) == 2
+    for r in range(250):
+        eng.process_tick(ACTION_REPLACE, 900_001, SIDE_BID, 10200, 15 + (r % 3), 10 + r)
+        assert eng.get_level_order_count(SIDE_BID, 10200) == 2
+        eng.process_tick(ACTION_REPLACE, 900_001, SIDE_BID, 10201, 15, 20 + r)
+        assert eng.get_level_order_count(SIDE_BID, 10200) == 1
+        assert eng.get_level_order_count(SIDE_BID, 10201) == 1
+        eng.process_tick(ACTION_REPLACE, 900_001, SIDE_BID, 10200, 10, 30 + r)
+        assert eng.get_level_order_count(SIDE_BID, 10200) == 2
+        assert eng.get_level_order_count(SIDE_BID, 10201) == 0
+
+    # Verify Morse & Triad C-ABI parameter setters
+    eng.set_morse_params(variance=2.0, chi2_threshold=12.5, tau_ref_ns=500_000_000)
+    tensor = np.zeros((8, 8, 8), dtype=np.float32)
+    tensor[0, 1, 0] = 2.0
+    tensor[0, 0, 1] = -2.0
+    vs_init = np.array([0.70710677, 0.70710677, 0, 0, 0, 0, 0, 0], dtype=np.float32)
+    mr_init = np.array([1.0, 0, 0, 0, 0, 0, 0, 0], dtype=np.float32)
+    eng.set_triad_params(triad_tensor=tensor, venue_state=vs_init, market_regime=mr_init, num_venues=2)
+    drift = eng.evaluate_triad(eta=0.05)
+    assert drift == 0.0
+    vs_after, nv_after = eng.get_triad_state()
+    assert nv_after == 2
+    assert abs(float(vs_after[0] - vs_after[1])) > 1e-4
