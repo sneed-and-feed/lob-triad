@@ -845,17 +845,16 @@ pub unsafe extern "C" fn lob_arena_get_triad_state(
     if !is_valid_arena_ptr(arena_ptr) || !is_valid_opt_out_ptr(num_venues_out, arena_ptr) {
         return -1;
     }
-    if !venue_state_out.is_null() {
-        if !venue_state_out.is_aligned()
+    if !venue_state_out.is_null()
+        && (!venue_state_out.is_aligned()
             || byte_ranges_overlap(
                 venue_state_out as usize,
                 MAX_CHANNELS * size_of::<f32>(),
                 arena_ptr as usize,
                 size_of::<LOBStateArena>(),
-            )
-        {
-            return -1;
-        }
+            ))
+    {
+        return -1;
     }
     let arena = &*arena_ptr;
     if !venue_state_out.is_null() {
