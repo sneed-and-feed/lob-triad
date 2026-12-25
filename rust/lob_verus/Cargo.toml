@@ -1,0 +1,8 @@
+[package]
+name = "lob-verus"
+version = "0.1.2"
+edition = "2021"
+license = "CC0-1.0"
+description = "Standalone Verus unbounded verification crate for lob-triad (LOBStateArena 4,096-slot intrusive order pool, price-level sortedness, 0xFFFE tombstone lookup soundness)"
+
+[workspace]

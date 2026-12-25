@@ -26,3 +26,6 @@ external-panic-handler = []
 # remains 0-dependency `#![no_std]`.
 lob_triad_rs = { path = ".", features = ["std"] }
 proptest = { version = "1.12", default-features = false, features = ["std"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

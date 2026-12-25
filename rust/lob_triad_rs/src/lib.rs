@@ -10,11 +10,12 @@
 //!   `extern "C"` FFI shims matching `include/lob_triad.h` with defensive null, alignment,
 //!   bounds, and overlap guards.
 
-#![cfg_attr(not(any(feature = "std", test)), no_std)]
+#![cfg_attr(not(any(feature = "std", test, kani)), no_std)]
 
 #[cfg(all(
     not(feature = "std"),
     not(test),
+    not(kani),
     not(feature = "external-panic-handler")
 ))]
 #[panic_handler]
@@ -44,6 +45,7 @@ fn panic(_info: &core::panic::PanicInfo) -> ! {
 #[cfg(all(
     not(feature = "std"),
     not(test),
+    not(kani),
     not(feature = "external-panic-handler"),
     not(windows),
     not(target_arch = "wasm32")
@@ -51,15 +53,17 @@ fn panic(_info: &core::panic::PanicInfo) -> ! {
 #[export_name = "rust_eh_personality"]
 pub extern "C" fn lob_triad_eh_personality() {}
 
-#[cfg(all(not(feature = "std"), not(test), target_vendor = "apple"))]
+#[cfg(all(not(feature = "std"), not(test), not(kani), target_vendor = "apple"))]
 #[link(name = "System")]
 extern "C" {}
 
-#[cfg(any(feature = "std", test))]
+#[cfg(any(feature = "std", test, kani))]
 extern crate std;
 
 pub mod safe_core;
 mod simd;
+#[cfg(kani)]
+mod kani_c_abi;
 
 use core::mem::{align_of, offset_of, size_of};
 
@@ -673,6 +677,11 @@ pub unsafe extern "C" fn lob_arena_get_ofi(
     0
 }
 
+#[inline(always)]
+fn is_finite_f32_bits(x: f32) -> bool {
+    (x.to_bits() & 0x7f80_0000) != 0x7f80_0000
+}
+
 /// Advances the 3-point discrete Morse impulse gate.
 ///
 /// # Safety
@@ -683,7 +692,7 @@ pub unsafe extern "C" fn lob_arena_step_morse_gate(
     mid_price: f32,
     delta_t_ns: u64,
 ) -> i32 {
-    if !is_valid_arena_ptr(arena_ptr) || !mid_price.is_finite() {
+    if !is_valid_arena_ptr(arena_ptr) || !is_finite_f32_bits(mid_price) {
         return -1;
     }
     safe_core::step_morse_gate(&mut (*arena_ptr).morse, mid_price, delta_t_ns)
@@ -701,7 +710,7 @@ pub unsafe extern "C" fn lob_arena_evaluate_triad(
     drift_out: *mut f32,
 ) -> i32 {
     if !is_valid_arena_ptr(arena_ptr)
-        || !eta.is_finite()
+        || !is_finite_f32_bits(eta)
         || !is_valid_opt_out_ptr(drift_out, arena_ptr)
     {
         return -1;

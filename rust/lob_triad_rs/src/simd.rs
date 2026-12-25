@@ -19,26 +19,29 @@ pub fn fast_sqrt(x: f32) -> f32 {
     if !x.is_finite() {
         return x;
     }
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(not(kani), target_arch = "x86_64"))]
     unsafe {
         use core::arch::x86_64::*;
         _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x)))
     }
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(not(kani), target_arch = "aarch64"))]
     unsafe {
         use core::arch::aarch64::*;
         vgetq_lane_f32::<0>(vsqrtq_f32(vdupq_n_f32(x)))
     }
-    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    #[cfg(all(not(kani), target_arch = "wasm32", target_feature = "simd128"))]
     {
         use core::arch::wasm32::*;
         f32x4_extract_lane::<0>(f32x4_sqrt(f32x4_splat(x)))
     }
-    #[cfg(not(any(
-        target_arch = "x86_64",
-        target_arch = "aarch64",
-        all(target_arch = "wasm32", target_feature = "simd128")
-    )))]
+    #[cfg(any(
+        kani,
+        not(any(
+            target_arch = "x86_64",
+            target_arch = "aarch64",
+            all(target_arch = "wasm32", target_feature = "simd128")
+        ))
+    ))]
     {
         crate::safe_core::fast_sqrt_scalar_f32(x)
     }
@@ -56,26 +59,29 @@ pub fn fast_sqrt_f64(x: f64) -> f64 {
     if !x.is_finite() {
         return x;
     }
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(not(kani), target_arch = "x86_64"))]
     unsafe {
         use core::arch::x86_64::*;
         _mm_cvtsd_f64(_mm_sqrt_sd(_mm_setzero_pd(), _mm_set_sd(x)))
     }
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(not(kani), target_arch = "aarch64"))]
     unsafe {
         use core::arch::aarch64::*;
         vgetq_lane_f64::<0>(vsqrtq_f64(vdupq_n_f64(x)))
     }
-    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    #[cfg(all(not(kani), target_arch = "wasm32", target_feature = "simd128"))]
     {
         use core::arch::wasm32::*;
         f64x2_extract_lane::<0>(f64x2_sqrt(f64x2_splat(x)))
     }
-    #[cfg(not(any(
-        target_arch = "x86_64",
-        target_arch = "aarch64",
-        all(target_arch = "wasm32", target_feature = "simd128")
-    )))]
+    #[cfg(any(
+        kani,
+        not(any(
+            target_arch = "x86_64",
+            target_arch = "aarch64",
+            all(target_arch = "wasm32", target_feature = "simd128")
+        ))
+    ))]
     {
         crate::safe_core::fast_sqrt_scalar_f64(x)
     }
@@ -86,7 +92,7 @@ pub fn fast_sqrt_f64(x: f64) -> f64 {
 #[inline(always)]
 pub fn dot8_f32_simd(a: &[f32; MAX_CHANNELS], b: &[f32; MAX_CHANNELS]) -> f32 {
     #[cfg(all(
-        not(miri),
+        not(any(miri, kani)),
         target_arch = "x86_64",
         target_feature = "avx2",
         target_feature = "fma"
@@ -105,7 +111,7 @@ pub fn dot8_f32_simd(a: &[f32; MAX_CHANNELS], b: &[f32; MAX_CHANNELS]) -> f32 {
         _mm_cvtss_f32(_mm_add_ss(sum2, shuf2))
     }
     #[cfg(all(
-        not(miri),
+        not(any(miri, kani)),
         target_arch = "x86_64",
         not(all(target_feature = "avx2", target_feature = "fma"))
     ))]
@@ -121,7 +127,7 @@ pub fn dot8_f32_simd(a: &[f32; MAX_CHANNELS], b: &[f32; MAX_CHANNELS]) -> f32 {
         let shuf = _mm_shuffle_ps::<0x55>(sum2, sum2);
         _mm_cvtss_f32(_mm_add_ss(sum2, shuf))
     }
-    #[cfg(all(not(miri), target_arch = "aarch64"))]
+    #[cfg(all(not(any(miri, kani)), target_arch = "aarch64"))]
     unsafe {
         use core::arch::aarch64::*;
         let a0 = vld1q_f32(a.as_ptr());
@@ -131,7 +137,7 @@ pub fn dot8_f32_simd(a: &[f32; MAX_CHANNELS], b: &[f32; MAX_CHANNELS]) -> f32 {
         let acc = vfmaq_f32(vmulq_f32(a0, b0), a1, b1);
         vaddvq_f32(acc)
     }
-    #[cfg(all(not(miri), target_arch = "wasm32", target_feature = "simd128"))]
+    #[cfg(all(not(any(miri, kani)), target_arch = "wasm32", target_feature = "simd128"))]
     unsafe {
         use core::arch::wasm32::*;
         let a0 = v128_load(a.as_ptr() as *const v128);
@@ -146,6 +152,7 @@ pub fn dot8_f32_simd(a: &[f32; MAX_CHANNELS], b: &[f32; MAX_CHANNELS]) -> f32 {
     }
     #[cfg(any(
         miri,
+        kani,
         not(any(
             target_arch = "x86_64",
             target_arch = "aarch64",

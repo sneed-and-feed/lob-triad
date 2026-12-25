@@ -1,12 +1,16 @@
-import Mathlib.Analysis.SpecialFunctions.Pow.Real
-import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
-import Mathlib.Algebra.BigOperators.Fin
+module
+
+public import Mathlib.Analysis.SpecialFunctions.Pow.Real
+public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
+public import Mathlib.Algebra.BigOperators.Fin
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.LinearCombination
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
+
+public section
 
 /-!
 # Project DarkSnail: Skew-Symmetric Color-Occlusion Triad & 2D Axial RoPE Coherence
@@ -608,7 +612,7 @@ lemma kelvinMandelDipRotor_orthonormal (θ : ℝ) :
         Nat.one_mod, Nat.reduceMod, Nat.mod_succ, zero_mul, add_zero, zero_add] <;>
       fin_cases b <;>
       simp only [mul_zero, add_zero, Fin.mk.injEq, Nat.reduceEqDiff, ↓reduceIte] <;>
-      ring_nf <;> (try simp only [hs2]) <;> try linarith [h2, h4]
+      ring_nf <;> (try simp only [hs2]) <;> linarith [h2, h4]
   have h_tr : ∀ a b : Fin 6, kelvinMandelDipRotor θ a b = kelvinMandelDipRotor (-θ) b a := by
     intro a b; fin_cases a <;> fin_cases b <;> simp [kelvinMandelDipRotor]
   exact ⟨h_row θ, fun k l => by simpa only [h_tr] using h_row (-θ) k l,
