@@ -2,18 +2,18 @@
 
 [![CI](https://github.com/sneed-and-feed/lob-triad/actions/workflows/ci.yml/badge.svg)](https://github.com/sneed-and-feed/lob-triad/actions/workflows/ci.yml)
 [![Rust Kernel](https://img.shields.io/badge/rust-%23!%5Bno__std%5D%20Quad--SIMD-brightgreen.svg)](rust/lob_triad_rs)
-[![Tier 1 Verified](https://img.shields.io/badge/Tier_1-Miri_0_UB_%7C_12_PBT_%7C_6%2F6_Mutants-00c853.svg?style=flat-square)](rust/lob_triad_rs/tests/pbt_invariants.rs)
+[![Verus + Kani](https://img.shields.io/badge/Verus_66_Verified_%7C_Kani_18%2F18_(17_C--ABI)-00c853.svg?style=flat-square)](rust/lob_verus)
 [![C11 Header](https://img.shields.io/badge/C99%2FC11%2FC%2B%2B17-lob__triad.h-blue.svg)](rust/lob_triad_rs/include/lob_triad.h)
-[![Python Tests](https://img.shields.io/badge/pytest-13%2F13%20pass-brightgreen.svg)](tests/test_lob_triad.py)
+[![Python Tests](https://img.shields.io/badge/pytest-15%2F15%20pass-brightgreen.svg)](tests/test_lob_triad.py)
 [![SRAM Footprint](https://img.shields.io/badge/sram-254%20KB%20%2F%20%3C1.5%20MB-blue.svg)](results/lob_triad_evaluation_summary.json)
-[![Lean 4 Verified](https://img.shields.io/badge/lean%204-26%20theorems%20%7C%200%20sorry-success.svg)](formalization/OcclusionTriad.lean)
+[![Lean 4.36 Verified](https://img.shields.io/badge/lean_4.36-26_theorems_%7C_0_sorry-success.svg)](formalization/OcclusionTriad.lean)
 [![License: CC0-1.0](https://img.shields.io/badge/License-CC0--1.0-lightgrey.svg)](LICENSE)
 
-**`lob-triad`** is the quantitative market microstructure and Level-3 Limit Order Book (LOB) tomography spoke of [**Project DarkSnail**](https://github.com/sneed-and-feed/projectdarksnail). It features an allocation-free `#![no_std]` Rust Quad-SIMD kernel (`LOBStateArena`) with Tier 1 assurance (`#![forbid(unsafe_code)]` `src/safe_core.rs`, isolated `src/simd.rs`, thin defensive C-ABI shims in `src/lib.rs`, `11` unit + `12` Lean-theorem PBT tests, Miri `0` UB, `6/6` mutation kill rate, and a parallel `rust-miri-and-pbt` CI gate), an ANSI C99/C11/C++17 header (`rust/lob_triad_rs/include/lob_triad.h`), a 64-byte aligned zero-copy C-ABI bridge, a Python evaluation harness, and a self-contained single-file WebGL2 order-book reconstruction studio (`studio/lob_triad_portable_studio.html`) operating inside a `254,720 B < 1.5 MB` L2 SRAM footprint.
+**`lob-triad`** is the quantitative market microstructure and Level-3 Limit Order Book (LOB) tomography spoke of [**Project DarkSnail**](https://github.com/sneed-and-feed/projectdarksnail). It features an allocation-free `#![no_std]` Rust Quad-SIMD kernel (`LOBStateArena`) backed by **Lean 4.36** (`0 sorry`, `0` warnings), **Verus** unbounded order-pool & tombstone invariants (`rust/lob_verus`, `66 verified, 0 errors` + compiled churn parity), **Kani CBMC** C-ABI verification (`18/18` harnesses covering all `17/17` exported C-ABI symbols), Tier 1 Rust assurance (`#![forbid(unsafe_code)]` `src/safe_core.rs`, isolated `src/simd.rs`, thin defensive C-ABI shims in `src/lib.rs`, `14` unit + `12` Lean-theorem PBT tests, `26/26` Miri `0` UB, `6/6` mutation kill rate), an ANSI C99/C11/C++17 header (`rust/lob_triad_rs/include/lob_triad.h`), a 64-byte aligned zero-copy C-ABI bridge, a Python evaluation harness, and a self-contained single-file WebGL2 order-book reconstruction studio (`studio/lob_triad_portable_studio.html`) operating inside a `254,720 B < 1.5 MB` L2 SRAM footprint.
 
 - **Repository**: [https://github.com/sneed-and-feed/lob-triad](https://github.com/sneed-and-feed/lob-triad)
-- **Machine-Checked Foundation**: [`formalization/OcclusionTriad.lean`](formalization/OcclusionTriad.lean) (`1,006` lines, `26` theorems, `0 sorry`, standard axioms only)
-- **ANSI C99/C11/C++17 Header**: [`rust/lob_triad_rs/include/lob_triad.h`](rust/lob_triad_rs/include/lob_triad.h) (`10` exported C-ABI symbols)
+- **Machine-Checked Foundations**: [`formalization/OcclusionTriad.lean`](formalization/OcclusionTriad.lean) (Lean `v4.36.0`, `26` theorems, `0 sorry`) + [`rust/lob_verus`](rust/lob_verus) (Verus `66 verified, 0 errors`)
+- **ANSI C99/C11/C++17 Header**: [`rust/lob_triad_rs/include/lob_triad.h`](rust/lob_triad_rs/include/lob_triad.h) (`17` exported C-ABI symbols, `100%` Kani CBMC verified)
 - **Architecture Specification**: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 
 ---
@@ -136,9 +136,11 @@ Results recorded in [`results/lob_triad_evaluation_summary.json`](results/lob_tr
 | Morse 1-Tick Glitch Rejection (`glint_rejected`) | `100.0%` (`20/20` canonical pass) | `100.0%` glitch rejection | PASS |
 | Morse Liquidity Sweep Detection (`step_maneuver`) | `100.0%` (`5/5` canonical pass) | `100.0%` sweep detection | PASS |
 | Skew-Symmetric $\mathfrak{so}(C)$ Cayley Rotor Drift | `0.000e+00` (`f32`) / `4.441e-16` (`f64`) | $\le 1.0\text{e}-8$ | PASS |
-| Lean 4 Formalization (`OcclusionTriad.lean`) | `26` theorems, `0 sorry`, standard axioms (`1,006` lines) | `0 sorry` | PASS |
-| Automated Test Suites (`cargo test` & `pytest`) | `11 / 11` lib + `12 / 12` PBT Rust + `13 / 13` Python (`TRIAD_REQUIRE_NATIVE=1`) | `100%` pass | PASS |
-| Tier 1 Rust Assurance (`Miri` & Mutation Audit) | `0` Miri UB, `6/6` (`100%`) mutants killed, `#![forbid(unsafe_code)]` safe core | `0` UB, `100%` kill | PASS |
+| Lean 4.36 Formalization (`OcclusionTriad.lean`) | `26` theorems, `0 sorry`, `0` warnings, standard axioms | `0 sorry` | PASS |
+| Verus Unbounded Proofs (`rust/lob_verus`) | `66` verified, `0` errors (`4,096`-slot pool + `0xFFFE` tombstone + churn parity) | `0` errors | PASS |
+| Kani CBMC C-ABI Verification (`src/kani_c_abi.rs`) | `18 / 18` harnesses PASS covering `17 / 17` (`100%`) exported C-ABI symbols | `0` failures | PASS |
+| Automated Test Suites (`cargo test` & `pytest`) | `14 / 14` lib + `12 / 12` PBT Rust + `15 / 15` Python (`TRIAD_REQUIRE_NATIVE=1`) | `100%` pass | PASS |
+| Tier 1 Rust Assurance (`Miri` & Mutation Audit) | `26 / 26` Miri `0` UB, `6/6` (`100%`) mutants killed, `#![forbid(unsafe_code)]` safe core | `0` UB, `100%` kill | PASS |
 
 ---
 
@@ -154,21 +156,23 @@ lob-triad/
 ├── docs/
 │   └── ARCHITECTURE.md                     # Detailed mathematical & systems architecture
 ├── formalization/
-│   ├── lean-toolchain                      # Lean 4 v4.34.0-rc2 toolchain pin
+│   ├── lean-toolchain                      # Lean 4 v4.36.0 toolchain pin
 │   ├── lakefile.toml                       # Standalone Lake package configuration
 │   ├── lake-manifest.json                  # Pinned Mathlib dependency manifest
-│   └── OcclusionTriad.lean                 # Lean 4 machine-checked proofs (1,006 lines, 26 theorems)
+│   └── OcclusionTriad.lean                 # Lean 4.36 machine-checked proofs (26 theorems, 0 sorry)
 ├── rust/
-│   └── lob_triad_rs/
-│       ├── Cargo.toml                      # Zero-runtime-dependency #![no_std] cdylib/rlib/staticlib crate
-│       ├── include/
-│       │   └── lob_triad.h                 # ANSI C99/C11/C++17 header (10 symbols, 254,720 B assert)
-│       ├── src/
-│       │   ├── lib.rs                      # LOBStateArena (254,720 B) & thin defensive 10-symbol C-ABI shell
-│       │   ├── safe_core.rs                # #![forbid(unsafe_code)] pure safe-Rust LOB/Morse/Triad core
-│       │   └── simd.rs                     # Isolated Quad-SIMD leaf kernels (AVX2/SSE2/NEON/WASM128)
-│       └── tests/
-│           └── pbt_invariants.rs           # 12 Lean-theorem & C-ABI property tests (Miri 0-UB, 6/6 mutants)
+│   ├── lob_triad_rs/
+│   │   ├── Cargo.toml                      # Zero-runtime-dependency #![no_std] cdylib/rlib/staticlib crate
+│   │   ├── include/
+│   │   │   └── lob_triad.h                 # ANSI C99/C11/C++17 header (17 C-ABI symbols, 254,720 B assert)
+│   │   ├── src/
+│   │   │   ├── lib.rs                      # LOBStateArena (254,720 B) & thin defensive C-ABI shell
+│   │   │   ├── safe_core.rs                # #![forbid(unsafe_code)] pure safe-Rust LOB/Morse/Triad core
+│   │   │   ├── simd.rs                     # Isolated Quad-SIMD leaf kernels (AVX2/SSE2/NEON/WASM128)
+│   │   │   └── kani_c_abi.rs               # 18 #[cfg(kani)] CBMC harnesses covering 17/17 C-ABI symbols
+│   │   └── tests/
+│   │       └── pbt_invariants.rs           # 12 Lean-theorem & C-ABI property tests (Miri 0-UB, 6/6 mutants)
+│   └── lob_verus/                          # Standalone #![forbid(unsafe_code)] Verus proofs (66 verified)
 ├── lob_triad/
 │   ├── __init__.py                         # Module exports
 │   ├── __main__.py                         # CLI entrypoint
@@ -182,12 +186,13 @@ lob-triad/
 │   └── cli.py                              # CLI benchmark runner
 ├── scripts/
 │   ├── evaluate_lob_triad.py               # Benchmark sweep & JSON summary generator
+│   ├── run_lob_verus.sh                    # Verus unbounded pool/tombstone + compiled churn parity runner
 │   ├── verify_bcm2712_arena.py             # Broadcom BCM2712 50M-ref cache sim & binary auditor
 │   └── audit_gfm_math.py                   # 22-rule GFM & KaTeX math linter
 ├── studio/
 │   └── lob_triad_portable_studio.html      # Zero-dependency High-DPI WebGL2 L3 studio (42,615 B)
 ├── tests/
-│   └── test_lob_triad.py                   # Pytest parity & validation suite (13 tests)
+│   └── test_lob_triad.py                   # Pytest parity & validation suite (15 tests)
 └── results/
     ├── bcm2712_cache_receipts.json         # 50M-ref BCM2712 cache simulation & binary audit receipts
     └── lob_triad_evaluation_summary.json   # Verified benchmark telemetry receipts
@@ -197,9 +202,12 @@ lob-triad/
 
 ## 5. Build, Verification & Quickstart
 
-### 1. Rust `#![no_std]` Quad-SIMD Core & C11 Header Verification
+### 1. Formal Proofs (`Lean 4.36`, `Verus`, `Kani CBMC`) & Rust `#![no_std]` Core
 
 ```bash
+(cd formalization && lake build)
+bash scripts/run_lob_verus.sh
+cargo kani --manifest-path rust/lob_triad_rs/Cargo.toml
 cargo clippy --manifest-path rust/lob_triad_rs/Cargo.toml --release --all-targets -- -D warnings
 cargo test --manifest-path rust/lob_triad_rs/Cargo.toml --release
 cargo +nightly miri test --manifest-path rust/lob_triad_rs/Cargo.toml --lib
